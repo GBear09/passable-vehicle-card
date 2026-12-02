@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.3.0
+ * Version: 2.3.1
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -9,7 +9,7 @@
  * 24h battery sparkline, direct climate/EVSE controls, interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.3.0";
+const CARD_VERSION = "2.3.1";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -5758,7 +5758,8 @@ class PassableVehicleCard extends LitElement {
         grid-template-columns: repeat(4, minmax(0, 1fr));
         background: transparent;
         padding: 0;
-        gap: 4px;
+        gap: 2px;
+        width: 100%;
         box-sizing: border-box;
       }
       .popup-tabs.inline-tabs {
@@ -5768,50 +5769,69 @@ class PassableVehicleCard extends LitElement {
         position: relative;
         overflow: hidden;
         min-width: 0;
-        min-height: 40px;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 3px;
-        padding: 7px 6px;
-        border-radius: 10px;
-        background: var(--m3-surface-high);
+        padding: 8px 4px;
+        min-height: 40px;
+        border-radius: 8px;
+        background: var(--m3-surface-highest);
         border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 45%, transparent);
-        font-family: inherit;
         color: var(--m3-on-surface-variant);
-        font-size: 12px;
+        font-family: inherit;
+        font-size: 0.72rem;
+        line-height: 1.15;
         font-weight: 600;
+        text-align: center;
+        white-space: normal;
         cursor: pointer;
-        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), border-color var(--m3-effects-fast), box-shadow var(--m3-effects-fast);
+        user-select: none;
+        box-sizing: border-box;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), border-color var(--m3-effects-fast);
+      }
+      .popup-tab:first-child {
+        border-start-start-radius: var(--m3-radius-full);
+        border-end-start-radius: var(--m3-radius-full);
+      }
+      .popup-tab:last-child {
+        border-start-end-radius: var(--m3-radius-full);
+        border-end-end-radius: var(--m3-radius-full);
       }
       .popup-tab ha-icon {
         --mdc-icon-size: 16px;
+        flex-shrink: 0;
       }
-      .popup-tab:hover:not(.active-tab) {
-        background: var(--m3-surface-highest);
+      .popup-tab:hover {
         color: var(--m3-on-surface);
+        background: var(--m3-state-hover);
       }
       .popup-tab:active {
-        border-radius: var(--m3-radius-sm);
+        border-radius: 10px;
         transform: scale(0.96);
       }
       .popup-tab.active-tab {
         border-radius: var(--m3-radius-full);
-        background: var(--m3-primary);
-        border-color: var(--m3-primary);
-        color: var(--m3-on-primary);
+        background: var(--m3-secondary-container);
+        color: var(--m3-on-secondary-container);
+        border-color: color-mix(in srgb, var(--m3-primary) 40%, transparent);
         font-weight: 700;
-        box-shadow: var(--md-sys-elevation-level1, 0 2px 8px rgba(0, 0, 0, 0.2));
+        box-shadow: var(--md-sys-elevation-level1, 0 2px 6px rgba(0, 0, 0, 0.14));
+      }
+      .popup-tab.active-tab ha-icon {
+        color: var(--m3-on-secondary-container);
       }
       @media (max-width: 460px) {
         .popup-tabs {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-template-columns: repeat(4, minmax(0, 1fr));
         }
         .popup-tab {
-          flex-direction: row;
-          gap: 6px;
-          padding: 8px 10px;
+          padding: 7px 3px;
+          font-size: 0.68rem;
+        }
+        .popup-tab ha-icon {
+          --mdc-icon-size: 15px;
         }
       }
 
