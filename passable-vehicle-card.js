@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.2.0
+ * Version: 2.3.0
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -9,7 +9,7 @@
  * 24h battery sparkline, direct climate/EVSE controls, interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.2.0";
+const CARD_VERSION = "2.3.0";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -2709,6 +2709,7 @@ class PassableVehicleCard extends LitElement {
         @click=${() => this._openModal(0, "overview")}
         title="Tap to open Vehicle Command Center"
       >
+        <ha-ripple></ha-ripple>
         <div class="summary-strip-left">
           <span class="summary-status-dot ${toneClass}"></span>
           <span class="summary-status-label">${leftLabel}</span>
@@ -2721,6 +2722,7 @@ class PassableVehicleCard extends LitElement {
                   @click=${(e) => this._openLocationModal(primary.idx, e)}
                   title="View ${primary.vehCfg.title} location on map"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="${primary.locationIcon}"></ha-icon>
                   <span>${primary.locationLabel}</span>
                 </button>
@@ -2898,6 +2900,7 @@ class PassableVehicleCard extends LitElement {
         @click=${() => this._openModal(snap.idx, "overview")}
         title="Tap to open ${vehCfg.title} Command Center"
       >
+        <ha-ripple></ha-ripple>
         ${this._renderSparklineSvg(vehCfg.key, batColor)}
 
         <div class="vehicle-zone-header">
@@ -3010,6 +3013,7 @@ class PassableVehicleCard extends LitElement {
                         class="telemetry-mini-card"
                         @click=${(e) => this._moreInfo(entities.odometer, e)}
                       >
+                        <ha-ripple></ha-ripple>
                         <span class="t-mini-label">Odo</span>
                         <span class="t-mini-val">
                           ${snap.odoVal >= 1000
@@ -3025,6 +3029,7 @@ class PassableVehicleCard extends LitElement {
                         class="telemetry-mini-card"
                         @click=${(e) => this._moreInfo(entities.tire_pressure, e)}
                       >
+                        <ha-ripple></ha-ripple>
                         <span class="t-mini-label">TPMS</span>
                         <span
                           class="t-mini-val ${snap.tpmsWarn ? "tone-danger" : "tone-good"}"
@@ -3040,6 +3045,7 @@ class PassableVehicleCard extends LitElement {
                         class="telemetry-mini-card"
                         @click=${(e) => this._moreInfo(entities.evse_current, e)}
                       >
+                        <ha-ripple></ha-ripple>
                         <span class="t-mini-label">EVSE</span>
                         <span class="t-mini-val">${Math.round(snap.evseAmps)}A</span>
                       </div>
@@ -3050,6 +3056,7 @@ class PassableVehicleCard extends LitElement {
                         class="telemetry-mini-card"
                         @click=${(e) => this._moreInfo(entities.next_service, e)}
                       >
+                        <ha-ripple></ha-ripple>
                         <span class="t-mini-label">Service</span>
                         <span class="t-mini-val">
                           ${snap.odoVal !== null && snap.nextServiceVal > snap.odoVal
@@ -3068,6 +3075,7 @@ class PassableVehicleCard extends LitElement {
             class="tile-hairline-fill ${snap.isCharging ? "charging-shimmer" : ""}"
             style="width:${snap.batteryLevel}%; background:${batColor};"
           ></div>
+          <div class="tile-hairline-rest"></div>
           ${snap.acLimit !== null
             ? html`<div
                 class="tile-hairline-limit"
@@ -3259,6 +3267,7 @@ class PassableVehicleCard extends LitElement {
                   class="door-overlay top-left ${doorColorClass}"
                   @click=${() => this._navigate("health")}
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="${doorIcon}"></ha-icon>
                   <span>${doorSummary}</span>
                 </div>
@@ -3273,6 +3282,7 @@ class PassableVehicleCard extends LitElement {
                   @click=${(e) => this._toggleLock(entities.lock, e)}
                   title="${snap.isLocked ? "Unlock Vehicle" : "Lock Vehicle"}"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon
                     icon="${snap.isLocked ? "mdi:lock" : "mdi:lock-open-variant"}"
                     style="color: ${snap.isLocked ? "var(--m3-good)" : "var(--m3-danger)"};"
@@ -3287,6 +3297,7 @@ class PassableVehicleCard extends LitElement {
             @click=${(e) => this._forceUpdate(vehCfg, entities, e)}
             title="Refresh Vehicle Status"
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:refresh"></ha-icon>
           </button>
 
@@ -3323,6 +3334,7 @@ class PassableVehicleCard extends LitElement {
                   @click=${(e) => this._moreInfo(entities.battery, e)}
                   title="Tap for battery history"
                 >
+                  <ha-ripple></ha-ripple>
                   ${svg`
                     <svg class="battery-ring" viewBox="0 0 100 100">
                       <circle class="ring-bg" cx="50" cy="50" r="${radius}"></circle>
@@ -3357,6 +3369,7 @@ class PassableVehicleCard extends LitElement {
             class="vehicle-kpi-card clickable"
             @click=${(e) => this._moreInfo(entities.aux_battery || entities.battery, e)}
           >
+            <ha-ripple></ha-ripple>
             <span class="kpi-label">12V AUX</span>
             <span
               class="kpi-val ${snap.auxBattery !== null && snap.auxBattery < 60 ? "warn" : "good"}"
@@ -3376,6 +3389,7 @@ class PassableVehicleCard extends LitElement {
             class="vehicle-kpi-card clickable"
             @click=${(e) => this._moreInfo(entities.odometer, e)}
           >
+            <ha-ripple></ha-ripple>
             <span class="kpi-label">ODOMETER</span>
             <span class="kpi-val">
               ${snap.odoVal !== null ? Math.floor(snap.odoVal).toLocaleString() : "--"}
@@ -3387,6 +3401,7 @@ class PassableVehicleCard extends LitElement {
             class="vehicle-kpi-card clickable"
             @click=${(e) => this._moreInfo(entities.tire_pressure, e)}
           >
+            <ha-ripple></ha-ripple>
             <span class="kpi-label">TIRE PRESSURE</span>
             <span class="kpi-val ${snap.tpmsWarn ? "danger" : "good"}">
               ${entities.tire_pressure ? (snap.tpmsWarn ? "Warning" : "OK") : "--"}
@@ -3400,6 +3415,7 @@ class PassableVehicleCard extends LitElement {
             class="vehicle-kpi-card clickable"
             @click=${(e) => this._moreInfo(entities.next_service, e)}
           >
+            <ha-ripple></ha-ripple>
             <span class="kpi-label">NEXT SERVICE</span>
             <span class="kpi-val">${nextServiceDisplay.val}</span>
             <span class="kpi-sub">${nextServiceDisplay.sub}</span>
@@ -3543,6 +3559,7 @@ class PassableVehicleCard extends LitElement {
                             aria-pressed="${this._mapTrailHours === opt.hours ? "true" : "false"}"
                             @click=${(e) => this._setMapTrailHours(opt.hours, e)}
                           >
+                            <ha-ripple></ha-ripple>
                             ${opt.label}
                           </button>
                         `
@@ -3557,6 +3574,7 @@ class PassableVehicleCard extends LitElement {
                           @click=${(e) => this._moreInfo(entities.location, e)}
                           title="Location entity history"
                         >
+                          <ha-ripple></ha-ripple>
                           <ha-icon icon="mdi:information-outline"></ha-icon>
                         </button>
                       `
@@ -3618,6 +3636,7 @@ class PassableVehicleCard extends LitElement {
                   class="profile-chip ${p.id === st.selectedProfileId ? "active" : ""}"
                   @click=${() => this._selectProfile(vehCfg, p.id)}
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="${p.icon || "mdi:account"}"></ha-icon>
                   <span>${p.name} (${p.temp ?? 72}°)</span>
                 </button>
@@ -3635,6 +3654,7 @@ class PassableVehicleCard extends LitElement {
                 class="hero-step-btn"
                 @click=${() => this._stepStagedTemp(vehCfg, -1)}
               >
+                <ha-ripple></ha-ripple>
                 −
               </button>
               <span class="hero-step-val" style="color:${tColor};">
@@ -3645,6 +3665,7 @@ class PassableVehicleCard extends LitElement {
                 class="hero-step-btn"
                 @click=${() => this._stepStagedTemp(vehCfg, 1)}
               >
+                <ha-ripple></ha-ripple>
                 +
               </button>
             </div>
@@ -3658,6 +3679,7 @@ class PassableVehicleCard extends LitElement {
                 class="hero-step-btn"
                 @click=${() => this._stepStagedDuration(vehCfg, -5)}
               >
+                <ha-ripple></ha-ripple>
                 −
               </button>
               <span class="hero-step-val" style="color:var(--primary-color);">
@@ -3668,6 +3690,7 @@ class PassableVehicleCard extends LitElement {
                 class="hero-step-btn"
                 @click=${() => this._stepStagedDuration(vehCfg, 5)}
               >
+                <ha-ripple></ha-ripple>
                 +
               </button>
             </div>
@@ -3697,6 +3720,7 @@ class PassableVehicleCard extends LitElement {
             class="action-btn start"
             @click=${() => this._handleClimateStart(vehCfg, entities)}
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:fan"></ha-icon> Start Climate
           </button>
           <button
@@ -3704,6 +3728,7 @@ class PassableVehicleCard extends LitElement {
             class="action-btn stop"
             @click=${() => this._handleClimateStop(vehCfg, entities)}
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:stop"></ha-icon> Stop
           </button>
           <button
@@ -3712,6 +3737,7 @@ class PassableVehicleCard extends LitElement {
             title="Save current settings to active profile"
             @click=${() => this._saveCurrentToProfile(vehCfg)}
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:content-save"></ha-icon>
           </button>
         </div>
@@ -3730,6 +3756,7 @@ class PassableVehicleCard extends LitElement {
         class="seat-widget small-widget ${isActive ? "heat" : "off"}"
         @click=${() => this._cycleWheel(vehCfg)}
       >
+        <ha-ripple></ha-ripple>
         <ha-icon icon="mdi:steering"></ha-icon>
         <span class="seat-label">Wheel</span>
         <div class="dots-container">
@@ -3751,6 +3778,7 @@ class PassableVehicleCard extends LitElement {
         class="seat-widget small-widget ${isActive ? "heat" : "off"}"
         @click=${() => this._toggleDefrost(vehCfg)}
       >
+        <ha-ripple></ha-ripple>
         <ha-icon icon="mdi:car-defrost-front"></ha-icon>
         <span class="seat-label">Front Defrost</span>
         <div class="dots-container"><div class="dot-spacer"></div></div>
@@ -3767,6 +3795,7 @@ class PassableVehicleCard extends LitElement {
         class="seat-widget small-widget ${isActive ? "heat" : "off"}"
         @click=${() => this._toggleRearHeating(vehCfg)}
       >
+        <ha-ripple></ha-ripple>
         <ha-icon icon="mdi:car-defrost-rear"></ha-icon>
         <span class="seat-label">Rear / Mirrors</span>
         <div class="dots-container"><div class="dot-spacer"></div></div>
@@ -3804,6 +3833,7 @@ class PassableVehicleCard extends LitElement {
         class="seat-widget ${mode}"
         @click=${() => this._cycleSeat(vehCfg, seatKey)}
       >
+        <ha-ripple></ha-ripple>
         <ha-icon icon="${seatIcon}"></ha-icon>
         <span class="seat-label">${label}</span>
         <div class="dots-container">
@@ -3930,6 +3960,7 @@ class PassableVehicleCard extends LitElement {
                       "Charge Started"
                     )}
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:lightning-bolt"></ha-icon> Start Charging
                 </button>
                 <button
@@ -3943,6 +3974,7 @@ class PassableVehicleCard extends LitElement {
                       "Charge Stopped"
                     )}
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:stop"></ha-icon> Stop Charging
                 </button>
               </div>
@@ -3980,7 +4012,9 @@ class PassableVehicleCard extends LitElement {
         </div>
         <div class="p-slider-wrap">
           <div class="p-slider-track">
-            <div class="p-slider-fill" style="width:${pct}%;"></div>
+            <div class="p-slider-fill" style="width:clamp(0px, calc(${pct}% - 8px), calc(100% - 16px));"></div>
+            <div class="p-slider-handle"></div>
+            <div class="p-slider-rest"></div>
           </div>
           <input
             type="range"
@@ -4038,6 +4072,7 @@ class PassableVehicleCard extends LitElement {
                 title=${kw ? `~${kw} kW` : ""}
                 @click=${() => this._setInputSelect(entityId, opt)}
               >
+                <ha-ripple></ha-ripple>
                 ${opt}${kw ? html`<span class="chip-kw"> (~${kw} kW)</span>` : ""}
               </button>
             `;
@@ -4069,7 +4104,9 @@ class PassableVehicleCard extends LitElement {
         </div>
         <div class="p-slider-wrap">
           <div class="p-slider-track">
-            <div class="p-slider-fill" style="width:${pct}%;"></div>
+            <div class="p-slider-fill" style="width:clamp(0px, calc(${pct}% - 8px), calc(100% - 16px));"></div>
+            <div class="p-slider-handle"></div>
+            <div class="p-slider-rest"></div>
           </div>
           <input
             type="range"
@@ -4110,6 +4147,7 @@ class PassableVehicleCard extends LitElement {
           class="profile-chip ${current === opt ? "active" : ""}"
           @click=${() => this._setInputSelect(entityId, opt)}
         >
+          <ha-ripple></ha-ripple>
           ${opt}
         </button>
       `
@@ -4217,6 +4255,7 @@ class PassableVehicleCard extends LitElement {
                         class="closure-item ${c.isOpen ? "open" : ""}"
                         @click=${(e) => this._moreInfo(c.id, e)}
                       >
+                        <ha-ripple></ha-ripple>
                         <span class="closure-name">${c.name}</span>
                         <span class="closure-state ${c.isOpen ? "open" : "closed"}">
                           ${c.isOpen ? "Open" : "Closed"}
@@ -4243,6 +4282,7 @@ class PassableVehicleCard extends LitElement {
                         class="diag-row"
                         @click=${(e) => this._moreInfo(r.entity, e)}
                       >
+                        <ha-ripple></ha-ripple>
                         <span class="diag-label">${r.label}</span>
                         <span class="diag-val tone-${r.tone}">${r.value}</span>
                       </div>
@@ -4321,6 +4361,7 @@ class PassableVehicleCard extends LitElement {
               aria-label="Close"
               title="Close"
             >
+              <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:close"></ha-icon>
             </button>
 
@@ -4351,6 +4392,7 @@ class PassableVehicleCard extends LitElement {
                       class="zone-inline-chip clickable ${snap.isLocked ? "neutral" : "warning"}"
                       @click=${(e) => this._toggleLock(entities.lock, e)}
                     >
+                      <ha-ripple></ha-ripple>
                       <ha-icon
                         icon="${snap.isLocked ? "mdi:lock" : "mdi:lock-open-variant"}"
                         style="--mdc-icon-size:13px;"
@@ -4375,6 +4417,7 @@ class PassableVehicleCard extends LitElement {
                           this._activeVehicleIndex = s.idx;
                         }}
                       >
+                        <ha-ripple></ha-ripple>
                         <ha-icon
                           icon="${s.vehCfg.icon || "mdi:car-electric"}"
                           style="--mdc-icon-size:14px;"
@@ -4395,6 +4438,7 @@ class PassableVehicleCard extends LitElement {
                   class="popup-tab ${this._currentView === t.id ? "active-tab" : ""}"
                   @click=${() => this._navigate(t.id)}
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="${t.icon}"></ha-icon>
                   <span>${t.label}</span>
                 </button>
@@ -4488,6 +4532,7 @@ class PassableVehicleCard extends LitElement {
                                 this._activeVehicleIndex = s.idx;
                               }}
                             >
+                              <ha-ripple></ha-ripple>
                               <ha-icon
                                 icon="${s.vehCfg.icon || "mdi:car-electric"}"
                                 style="--mdc-icon-size:14px;"
@@ -4511,6 +4556,7 @@ class PassableVehicleCard extends LitElement {
                         class="popup-tab ${this._currentView === t.id ? "active-tab" : ""}"
                         @click=${() => this._navigate(t.id)}
                       >
+                        <ha-ripple></ha-ripple>
                         <ha-icon icon="${t.icon}"></ha-icon>
                         <span>${t.label}</span>
                       </button>
@@ -4630,22 +4676,23 @@ class PassableVehicleCard extends LitElement {
 
       .toast {
         position: fixed;
-        top: 18px;
+        bottom: max(18px, env(safe-area-inset-bottom, 18px));
         left: 50%;
-        transform: translateX(-50%) translateY(-14px);
-        background: var(--m3-on-surface);
-        color: var(--m3-surface-low);
-        padding: 8px 16px;
-        border-radius: var(--m3-radius-full);
-        font-size: 12.5px;
-        font-weight: 700;
+        transform: translateX(-50%) translateY(14px);
+        background: var(--md-sys-color-inverse-surface, #313033);
+        color: var(--md-sys-color-inverse-on-surface, #f4eff4);
+        padding: 10px 16px;
+        border-radius: var(--md-sys-shape-corner-extra-small, 4px);
+        font-size: 13px;
+        font-weight: 600;
         pointer-events: none;
         opacity: 0;
         transition: opacity var(--m3-effects-default), transform var(--m3-spatial-fast);
         z-index: 10001;
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 8px;
+        max-width: calc(100vw - 32px);
         box-shadow: var(--md-sys-elevation-level3, 0 8px 24px rgba(0, 0, 0, 0.3));
       }
       .toast.show {
@@ -4745,6 +4792,8 @@ class PassableVehicleCard extends LitElement {
 
       /* SUMMARY STRIP */
       .vehicle-summary-strip {
+        position: relative;
+        overflow: hidden;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -4857,13 +4906,15 @@ class PassableVehicleCard extends LitElement {
         --mdc-icon-size: 14px;
       }
       .summary-meta-pill.clickable {
+        position: relative;
+        overflow: hidden;
         appearance: none;
         font-family: inherit;
         background: var(--m3-surface-highest);
         border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
         border-radius: var(--m3-radius-full);
         padding: 4px 10px;
-        min-height: 28px;
+        min-height: 32px;
         line-height: 1.25;
         cursor: pointer;
         transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), border-color var(--m3-effects-fast), background-color var(--m3-effects-fast), color var(--m3-effects-fast);
@@ -5262,6 +5313,8 @@ class PassableVehicleCard extends LitElement {
         border-top: 1px dashed var(--m3-outline-variant);
       }
       .telemetry-mini-card {
+        position: relative;
+        overflow: hidden;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -5299,21 +5352,45 @@ class PassableVehicleCard extends LitElement {
         color: var(--m3-danger);
       }
 
-      /* HAIRLINE BATTERY PROGRESS BAR */
+      /* HAIRLINE BATTERY PROGRESS BAR (M3E) */
       .tile-hairline {
         position: absolute;
         left: 0;
         right: 0;
         bottom: 0;
         height: 4px;
-        background: var(--m3-surface-highest);
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        background: transparent;
         z-index: 2;
       }
       .tile-hairline-fill {
         height: 100%;
         position: relative;
         overflow: hidden;
+        flex-shrink: 0;
+        border-radius: var(--m3-radius-full);
         transition: width 0.3s ease;
+      }
+      .tile-hairline-rest {
+        flex: 1;
+        min-width: 4px;
+        height: 100%;
+        border-radius: var(--m3-radius-full);
+        background: var(--md-sys-color-secondary-container, var(--m3-surface-highest));
+        position: relative;
+      }
+      .tile-hairline-rest::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 4px;
+        height: 4px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-primary);
       }
       .tile-hairline-fill.charging-shimmer::after {
         content: "";
@@ -5358,8 +5435,10 @@ class PassableVehicleCard extends LitElement {
         transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), border-color var(--m3-effects-fast);
       }
       .zone-inline-chip.clickable {
+        position: relative;
+        overflow: hidden;
         cursor: pointer;
-        min-height: 30px;
+        min-height: 32px;
       }
       .zone-inline-chip.clickable:active {
         border-radius: var(--m3-radius-sm);
@@ -5608,6 +5687,8 @@ class PassableVehicleCard extends LitElement {
         flex-shrink: 0;
       }
       .close-button {
+        position: relative;
+        overflow: hidden;
         background: transparent;
         border: none;
         width: 40px;
@@ -5636,17 +5717,19 @@ class PassableVehicleCard extends LitElement {
       .vehicle-switcher-row {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 4px;
       }
       .vehicle-switch-pill {
+        position: relative;
+        overflow: hidden;
         display: inline-flex;
         align-items: center;
         gap: 5px;
         padding: 6px 12px;
-        min-height: 32px;
-        border-radius: var(--m3-radius-full);
+        min-height: 36px;
+        border-radius: 10px;
         border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
-        background: var(--m3-surface);
+        background: var(--m3-surface-high);
         color: var(--m3-on-surface-variant);
         font-family: inherit;
         font-size: 12px;
@@ -5663,6 +5746,7 @@ class PassableVehicleCard extends LitElement {
         transform: scale(0.95);
       }
       .vehicle-switch-pill.active {
+        border-radius: var(--m3-radius-full);
         background: var(--m3-primary-container);
         border-color: color-mix(in srgb, var(--m3-primary) 45%, transparent);
         color: var(--m3-on-primary-container);
@@ -5672,9 +5756,8 @@ class PassableVehicleCard extends LitElement {
       .popup-tabs {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
-        background: var(--m3-surface);
-        padding: 4px;
-        border-radius: var(--m3-radius-lg);
+        background: transparent;
+        padding: 0;
         gap: 4px;
         box-sizing: border-box;
       }
@@ -5682,6 +5765,8 @@ class PassableVehicleCard extends LitElement {
         margin-bottom: 2px;
       }
       .popup-tab {
+        position: relative;
+        overflow: hidden;
         min-width: 0;
         min-height: 40px;
         display: flex;
@@ -5690,21 +5775,21 @@ class PassableVehicleCard extends LitElement {
         justify-content: center;
         gap: 3px;
         padding: 7px 6px;
-        border-radius: var(--m3-radius-md);
-        background: transparent;
-        border: none;
+        border-radius: 10px;
+        background: var(--m3-surface-high);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 45%, transparent);
         font-family: inherit;
         color: var(--m3-on-surface-variant);
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
-        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), box-shadow var(--m3-effects-fast);
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), border-color var(--m3-effects-fast), box-shadow var(--m3-effects-fast);
       }
       .popup-tab ha-icon {
         --mdc-icon-size: 16px;
       }
       .popup-tab:hover:not(.active-tab) {
-        background: var(--m3-state-hover);
+        background: var(--m3-surface-highest);
         color: var(--m3-on-surface);
       }
       .popup-tab:active {
@@ -5712,7 +5797,9 @@ class PassableVehicleCard extends LitElement {
         transform: scale(0.96);
       }
       .popup-tab.active-tab {
+        border-radius: var(--m3-radius-full);
         background: var(--m3-primary);
+        border-color: var(--m3-primary);
         color: var(--m3-on-primary);
         font-weight: 700;
         box-shadow: var(--md-sys-elevation-level1, 0 2px 8px rgba(0, 0, 0, 0.2));
@@ -5882,10 +5969,13 @@ class PassableVehicleCard extends LitElement {
       }
       .door-overlay {
         position: absolute;
+        overflow: hidden;
         top: 10px;
         left: 10px;
         background: var(--m3-surface-high);
         padding: 6px 12px;
+        min-height: 32px;
+        box-sizing: border-box;
         border-radius: var(--m3-radius-full);
         display: flex;
         align-items: center;
@@ -5910,6 +6000,7 @@ class PassableVehicleCard extends LitElement {
 
       .overlay-icon {
         position: absolute;
+        overflow: hidden;
         background: var(--m3-surface-high);
         border-radius: var(--m3-radius-full);
         width: 38px;
@@ -5941,8 +6032,7 @@ class PassableVehicleCard extends LitElement {
         top: 46%;
         left: 50%;
         transform: translate(-50%, -50%);
-        background: color-mix(in srgb, var(--m3-surface-high) 80%, transparent);
-        backdrop-filter: blur(4px);
+        background: var(--m3-surface-high);
         width: 74px;
         height: 74px;
         border-radius: var(--m3-radius-full);
@@ -5959,6 +6049,8 @@ class PassableVehicleCard extends LitElement {
 
       .battery-ring-container {
         position: absolute;
+        overflow: hidden;
+        border-radius: var(--m3-radius-full);
         bottom: 6px;
         left: 50%;
         transform: translateX(-50%);
@@ -6031,6 +6123,8 @@ class PassableVehicleCard extends LitElement {
         transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), border-color var(--m3-effects-fast), background var(--m3-effects-fast);
       }
       .vehicle-kpi-card.clickable {
+        position: relative;
+        overflow: hidden;
         cursor: pointer;
       }
       .vehicle-kpi-card.clickable:hover {
@@ -6262,23 +6356,33 @@ class PassableVehicleCard extends LitElement {
       .map-trail-group {
         display: inline-flex;
         align-items: center;
-        background: var(--m3-surface-high);
-        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
-        border-radius: var(--m3-radius-md);
-        padding: 3px;
+        background: transparent;
+        border: none;
+        padding: 0;
         gap: 2px;
       }
       .map-trail-btn {
-        border: none;
-        background: transparent;
+        position: relative;
+        overflow: hidden;
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 45%, transparent);
+        background: var(--m3-surface-high);
         color: var(--m3-on-surface-variant);
         font-family: inherit;
         font-size: 11.5px;
         font-weight: 700;
-        padding: 5px 10px;
-        border-radius: var(--m3-radius-sm);
+        min-height: 32px;
+        padding: 4px 11px;
+        border-radius: 6px;
         cursor: pointer;
-        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast);
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), border-color var(--m3-effects-fast);
+      }
+      .map-trail-btn:first-child {
+        border-start-start-radius: var(--m3-radius-full);
+        border-end-start-radius: var(--m3-radius-full);
+      }
+      .map-trail-btn:last-child {
+        border-start-end-radius: var(--m3-radius-full);
+        border-end-end-radius: var(--m3-radius-full);
       }
       .map-trail-btn:hover {
         color: var(--m3-on-surface);
@@ -6288,12 +6392,16 @@ class PassableVehicleCard extends LitElement {
         transform: scale(0.94);
       }
       .map-trail-btn.active {
+        border-radius: var(--m3-radius-full);
         background: var(--m3-primary);
+        border-color: var(--m3-primary);
         color: var(--m3-on-primary);
       }
       .location-info-btn {
-        width: 34px;
-        height: 34px;
+        position: relative;
+        overflow: hidden;
+        width: 36px;
+        height: 36px;
         border-radius: var(--m3-radius-full);
         border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
         background: var(--m3-surface-highest);
@@ -6359,9 +6467,11 @@ class PassableVehicleCard extends LitElement {
       .profile-selector {
         display: flex;
         flex-wrap: wrap;
-        gap: 8px;
+        gap: 4px;
       }
       .profile-chip {
+        position: relative;
+        overflow: hidden;
         flex: 1;
         min-width: 100px;
         min-height: 38px;
@@ -6371,7 +6481,7 @@ class PassableVehicleCard extends LitElement {
         gap: 6px;
         padding: 8px 12px;
         border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
-        border-radius: var(--m3-radius-full);
+        border-radius: 10px;
         background: var(--m3-surface-high);
         color: var(--m3-on-surface);
         font-family: inherit;
@@ -6389,6 +6499,7 @@ class PassableVehicleCard extends LitElement {
         transform: scale(0.96);
       }
       .profile-chip.active {
+        border-radius: var(--m3-radius-full);
         background: var(--m3-primary);
         color: var(--m3-on-primary);
         border-color: transparent;
@@ -6416,6 +6527,8 @@ class PassableVehicleCard extends LitElement {
         gap: 10px;
       }
       .hero-step-btn {
+        position: relative;
+        overflow: hidden;
         width: 40px;
         height: 40px;
         border-radius: var(--m3-radius-full);
@@ -6465,6 +6578,8 @@ class PassableVehicleCard extends LitElement {
         gap: 7px;
       }
       .seat-widget {
+        position: relative;
+        overflow: hidden;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -6591,22 +6706,61 @@ class PassableVehicleCard extends LitElement {
       }
       .p-slider-wrap {
         position: relative;
-        height: 28px;
+        height: 36px;
         display: flex;
         align-items: center;
       }
+      .p-slider-wrap:has(.p-range-input:focus-visible) {
+        outline: var(--m3-focus-ring);
+        outline-offset: 2px;
+        border-radius: var(--m3-radius-sm);
+      }
       .p-slider-track {
+        display: flex;
+        align-items: center;
+        gap: 6px;
         width: 100%;
-        height: 12px;
-        border-radius: var(--m3-radius-full);
-        background: var(--m3-surface-highest);
-        overflow: hidden;
+        height: 16px;
+        background: transparent;
       }
       .p-slider-fill {
-        height: 100%;
+        height: 16px;
         background: var(--m3-primary);
+        border-radius: 8px 2px 2px 8px;
+        flex-shrink: 0;
+        transition: width 0.06s linear;
+      }
+      .p-slider-handle {
+        width: 4px;
+        height: 28px;
         border-radius: var(--m3-radius-full);
-        transition: width 0.08s linear;
+        background: var(--m3-primary);
+        flex-shrink: 0;
+        transition: width var(--m3-spatial-fast), height var(--m3-spatial-fast);
+      }
+      .p-slider-wrap:has(.p-range-input:active) .p-slider-handle,
+      .p-slider-wrap:active .p-slider-handle {
+        width: 2px;
+        height: 32px;
+      }
+      .p-slider-rest {
+        flex: 1;
+        min-width: 0;
+        height: 16px;
+        border-radius: 2px 8px 8px 2px;
+        background: var(--md-sys-color-secondary-container, var(--m3-secondary-container));
+        position: relative;
+      }
+      .p-slider-rest::after {
+        content: "";
+        position: absolute;
+        right: 6px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 4px;
+        height: 4px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-primary);
       }
       .p-range-input {
         position: absolute;
@@ -6614,42 +6768,9 @@ class PassableVehicleCard extends LitElement {
         width: 100%;
         height: 100%;
         margin: 0;
-        -webkit-appearance: none;
-        appearance: none;
-        background: transparent;
+        opacity: 0;
         cursor: pointer;
-      }
-      .p-range-input::-webkit-slider-thumb {
-        -webkit-appearance: none;
-        appearance: none;
-        width: 22px;
-        height: 22px;
-        border-radius: var(--m3-radius-full);
-        background: var(--m3-primary);
-        border: 3px solid var(--ha-dialog-surface-background, var(--m3-surface-high));
-        box-shadow: var(--md-sys-elevation-level2, 0 2px 6px rgba(0, 0, 0, 0.3));
-        transition: transform var(--m3-spatial-fast);
-      }
-      .p-range-input:hover::-webkit-slider-thumb {
-        transform: scale(1.1);
-      }
-      .p-range-input:active::-webkit-slider-thumb {
-        transform: scale(1.18);
-      }
-      .p-range-input::-moz-range-thumb {
-        width: 22px;
-        height: 22px;
-        border-radius: var(--m3-radius-full);
-        background: var(--m3-primary);
-        border: 3px solid var(--ha-dialog-surface-background, var(--m3-surface-high));
-        box-shadow: var(--md-sys-elevation-level2, 0 2px 6px rgba(0, 0, 0, 0.3));
-        transition: transform var(--m3-spatial-fast);
-      }
-      .p-range-input:hover::-moz-range-thumb {
-        transform: scale(1.1);
-      }
-      .p-range-input:active::-moz-range-thumb {
-        transform: scale(1.18);
+        z-index: 2;
       }
       .slider-ticks {
         display: flex;
@@ -6661,7 +6782,7 @@ class PassableVehicleCard extends LitElement {
       .current-selector {
         display: flex;
         flex-wrap: wrap;
-        gap: 7px;
+        gap: 4px;
       }
       .chip-kw {
         font-size: 11px;
@@ -6675,6 +6796,8 @@ class PassableVehicleCard extends LitElement {
         gap: 6px;
       }
       .closure-item {
+        position: relative;
+        overflow: hidden;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -6714,10 +6837,13 @@ class PassableVehicleCard extends LitElement {
         flex-direction: column;
       }
       .diag-row {
+        position: relative;
+        overflow: hidden;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 8px 4px;
+        min-height: 36px;
+        padding: 8px 6px;
         border-bottom: 1px solid var(--m3-outline-variant);
         font-size: 12.5px;
         cursor: pointer;
@@ -6777,13 +6903,15 @@ class PassableVehicleCard extends LitElement {
       /* ACTION BUTTONS */
       .action-buttons {
         display: flex;
-        gap: 8px;
+        gap: 2px;
       }
       .action-btn {
+        position: relative;
+        overflow: hidden;
         border: none;
         min-height: 42px;
         padding: 10px 14px;
-        border-radius: var(--m3-radius-full);
+        border-radius: 8px;
         font-family: inherit;
         font-weight: 700;
         font-size: 13px;
@@ -6794,6 +6922,14 @@ class PassableVehicleCard extends LitElement {
         gap: 6px;
         flex: 1;
         transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), filter var(--m3-effects-fast);
+      }
+      .action-btn:first-child {
+        border-start-start-radius: var(--m3-radius-full);
+        border-end-start-radius: var(--m3-radius-full);
+      }
+      .action-btn:last-child {
+        border-start-end-radius: var(--m3-radius-full);
+        border-end-end-radius: var(--m3-radius-full);
       }
       .action-btn ha-icon {
         --mdc-icon-size: 16px;
@@ -7871,15 +8007,22 @@ class PassableVehicleCardEditor extends LitElement {
       }
       .input-text,
       .input-select {
-        padding: 9px 12px;
-        border: 1px solid var(--m3-outline-variant);
-        border-radius: var(--m3-radius-sm);
-        background: var(--m3-surface-highest);
+        min-height: 44px;
+        padding: 8px 12px;
+        border: 1px solid var(--md-sys-color-outline, var(--m3-outline-variant));
+        border-radius: var(--md-sys-shape-corner-extra-small, 4px);
+        background: transparent;
         color: var(--m3-on-surface);
         font-family: inherit;
         font-size: 0.9em;
         width: 100%;
         box-sizing: border-box;
+        transition: border-color var(--m3-effects-fast), outline-color var(--m3-effects-fast);
+      }
+      .input-text:focus,
+      .input-select:focus {
+        border-color: var(--m3-primary);
+        outline: 1px solid var(--m3-primary);
       }
       ha-entity-picker {
         width: 100%;
