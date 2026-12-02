@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.1.4
+ * Version: 2.2.0
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -9,7 +9,7 @@
  * 24h battery sparkline, direct climate/EVSE controls, interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.1.4";
+const CARD_VERSION = "2.2.0";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -294,6 +294,15 @@ class PassableVehicleCard extends LitElement {
     if (c.display_mode === "full") return 8;
     const count = this._getVehicles().length;
     return Math.max(3, count * 2 + 1);
+  }
+
+  getGridOptions() {
+    return {
+      columns: 12,
+      min_columns: 6,
+      rows: "auto",
+      min_rows: 2,
+    };
   }
 
   connectedCallback() {
@@ -1208,9 +1217,9 @@ class PassableVehicleCard extends LitElement {
   }
 
   _getBatteryColor(pct) {
-    if (pct < 20) return "#ef4444";
-    if (pct < 40) return "#f59e0b";
-    return "#22c55e";
+    if (pct < 20) return "var(--m3-danger)";
+    if (pct < 40) return "var(--m3-warn)";
+    return "var(--m3-good)";
   }
 
   _getThemeTextColor() {
@@ -2766,7 +2775,7 @@ class PassableVehicleCard extends LitElement {
                 cy="21"
                 r="${r}"
                 fill="none"
-                stroke="rgba(148, 163, 184, 0.20)"
+                stroke="var(--m3-surface-highest)"
                 stroke-width="3.4"
               ></circle>
               <circle
@@ -2963,7 +2972,7 @@ class PassableVehicleCard extends LitElement {
                     rangePct,
                     `${snap.rangeVal}`,
                     snap.rangeUnit,
-                    "var(--info-color, #0284c7)"
+                    "var(--m3-info)"
                   )}
                 </div>
               `
@@ -2971,7 +2980,7 @@ class PassableVehicleCard extends LitElement {
                 <div class="vehicle-zone-primary">
                   <div
                     class="vehicle-primary-val"
-                    style="${snap.hasLowBattery ? "color:#ef4444;" : ""}"
+                    style="${snap.hasLowBattery ? "color: var(--m3-danger);" : ""}"
                   >
                     ${snap.batteryLevel}%
                   </div>
@@ -3266,7 +3275,7 @@ class PassableVehicleCard extends LitElement {
                 >
                   <ha-icon
                     icon="${snap.isLocked ? "mdi:lock" : "mdi:lock-open-variant"}"
-                    style="color: ${snap.isLocked ? "var(--success-color, #22c55e)" : "var(--error-color, #ef4444)"};"
+                    style="color: ${snap.isLocked ? "var(--m3-good)" : "var(--m3-danger)"};"
                   ></ha-icon>
                 </button>
               `
@@ -3289,7 +3298,7 @@ class PassableVehicleCard extends LitElement {
                 >
                   <ha-icon
                     icon="mdi:power-plug"
-                    style="color: ${snap.isCharging ? "var(--success-color, #22c55e)" : "var(--primary-text-color)"};"
+                    style="color: ${snap.isCharging ? "var(--m3-good)" : "var(--m3-on-surface)"};"
                   ></ha-icon>
                 </div>
               `
@@ -4305,6 +4314,16 @@ class PassableVehicleCard extends LitElement {
           <div class="drag-handle"></div>
 
           <div class="popup-header">
+            <button
+              type="button"
+              class="close-button"
+              @click=${() => this._closeModal()}
+              aria-label="Close"
+              title="Close"
+            >
+              <ha-icon icon="mdi:close"></ha-icon>
+            </button>
+
             <div class="popup-header-left">
               <div class="vehicle-icon-wrap compact ${iconTone}">
                 <ha-icon
@@ -4324,9 +4343,9 @@ class PassableVehicleCard extends LitElement {
               </div>
             </div>
 
-            <div class="popup-header-actions">
-              ${snap.hasLock
-                ? html`
+            ${snap.hasLock
+              ? html`
+                  <div class="popup-header-actions">
                     <button
                       type="button"
                       class="zone-inline-chip clickable ${snap.isLocked ? "neutral" : "warning"}"
@@ -4338,17 +4357,9 @@ class PassableVehicleCard extends LitElement {
                       ></ha-icon>
                       <span>${snap.isLocked ? "Locked" : "Unlock"}</span>
                     </button>
-                  `
-                : ""}
-              <button
-                type="button"
-                class="close-button"
-                @click=${() => this._closeModal()}
-                aria-label="Close"
-              >
-                <ha-icon icon="mdi:close"></ha-icon>
-              </button>
-            </div>
+                  </div>
+                `
+              : ""}
           </div>
 
           ${snapshots.length > 1
@@ -4530,20 +4541,87 @@ class PassableVehicleCard extends LitElement {
   static get styles() {
     return css`
       :host {
-        --seat-heat-color: #f97316;
-        --seat-cool-color: #0284c7;
-        --seat-off-color: var(--secondary-text-color);
         display: block;
         width: 100%;
         box-sizing: border-box;
+        font-family: var(--ha-font-family-body, var(--font-family, inherit));
+
+        /* Material 3 Expressive Surface Hierarchy (Nerwyn Material You v5 + HA fallbacks) */
+        --m3-surface-low: var(--md-sys-color-surface-container-low, var(--card-background-color, #fff));
+        --m3-surface: var(--md-sys-color-surface-container, rgba(128, 128, 128, 0.08));
+        --m3-surface-high: var(--md-sys-color-surface-container-high, rgba(128, 128, 128, 0.12));
+        --m3-surface-highest: var(--md-sys-color-surface-container-highest, rgba(128, 128, 128, 0.16));
+        --m3-on-surface: var(--md-sys-color-on-surface, var(--primary-text-color));
+        --m3-on-surface-variant: var(--md-sys-color-on-surface-variant, var(--secondary-text-color));
+        --m3-outline-variant: var(--md-sys-color-outline-variant, var(--divider-color, rgba(128, 128, 128, 0.22)));
+
+        /* Material 3 Accent Roles */
+        --m3-primary: var(--md-sys-color-primary, var(--primary-color, #03a9f4));
+        --m3-on-primary: var(--md-sys-color-on-primary, var(--text-primary-color, #fff));
+        --m3-primary-container: var(--md-sys-color-primary-container, color-mix(in srgb, var(--m3-primary) 18%, transparent));
+        --m3-on-primary-container: var(--md-sys-color-on-primary-container, var(--m3-primary));
+        --m3-secondary-container: var(--md-sys-color-secondary-container, color-mix(in srgb, var(--m3-primary) 14%, var(--m3-surface-high)));
+        --m3-on-secondary-container: var(--md-sys-color-on-secondary-container, var(--m3-on-surface));
+        --m3-tertiary: var(--md-sys-color-tertiary, #9333ea);
+        --m3-tertiary-container: var(--md-sys-color-tertiary-container, color-mix(in srgb, var(--m3-tertiary) 18%, transparent));
+        --m3-on-tertiary-container: var(--md-sys-color-on-tertiary-container, var(--m3-tertiary));
+        --m3-error: var(--md-sys-color-error, var(--error-color, #dc2626));
+        --m3-error-container: var(--md-sys-color-error-container, color-mix(in srgb, var(--m3-error) 18%, transparent));
+        --m3-on-error-container: var(--md-sys-color-on-error-container, var(--m3-error));
+
+        /* Harmonized Semantic Vehicle Colors */
+        --m3-good: var(--success-color, #16a34a);
+        --m3-warn: var(--warning-color, #d97706);
+        --m3-danger: var(--error-color, #dc2626);
+        --m3-info: var(--info-color, #0284c7);
+        --m3-drive: var(--md-sys-color-tertiary, #6366f1);
+        --m3-climate: var(--state-climate-cool-color, var(--m3-info));
+        --seat-heat-color: var(--state-climate-heat-color, var(--deep-orange-color, #ea580c));
+        --seat-cool-color: var(--m3-info);
+        --seat-off-color: var(--m3-on-surface-variant);
+
+        /* Material 3 Expressive Shape Scale */
+        --m3-radius-card: var(--ha-card-border-radius, var(--md-sys-shape-corner-extra-large, 28px));
+        --m3-radius-inner: clamp(16px, calc(var(--ha-card-border-radius, 28px) - 8px), 20px);
+        --m3-radius-lg: var(--md-sys-shape-corner-large, 16px);
+        --m3-radius-md: var(--md-sys-shape-corner-medium, 12px);
+        --m3-radius-sm: var(--md-sys-shape-corner-small, 8px);
+        --m3-radius-full: var(--md-sys-shape-corner-full, 9999px);
+
+        /* Material 3 Expressive Spring Motion */
+        --m3-spatial-fast: var(--md-sys-motion-expressive-spatial-fast, 350ms cubic-bezier(0.42, 1.67, 0.21, 0.90));
+        --m3-spatial-default: var(--md-sys-motion-expressive-spatial-default, 500ms cubic-bezier(0.38, 1.21, 0.22, 1.00));
+        --m3-effects-fast: var(--md-sys-motion-expressive-effects-fast, 150ms cubic-bezier(0.31, 0.94, 0.34, 1.00));
+        --m3-effects-default: var(--md-sys-motion-expressive-effects-default, 200ms cubic-bezier(0.34, 0.80, 0.34, 1.00));
+
+        /* State Layers & Focus */
+        --m3-state-hover: color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+        --m3-state-press: color-mix(in srgb, var(--m3-on-surface) 12%, transparent);
+        --m3-focus-ring: var(--wa-focus-ring, 3px solid var(--md-sys-color-secondary, var(--m3-primary)));
+      }
+
+      button:focus-visible,
+      a:focus-visible,
+      input:focus-visible,
+      .vehicle-summary-strip:focus-visible,
+      .vehicle-zone-card:focus-visible,
+      .telemetry-mini-card:focus-visible,
+      .vehicle-kpi-card.clickable:focus-visible,
+      .location-card-header:focus-visible,
+      .door-overlay:focus-visible,
+      .battery-ring-container:focus-visible,
+      .closure-item:focus-visible,
+      .diag-row:focus-visible {
+        outline: var(--m3-focus-ring);
+        outline-offset: 2px;
       }
 
       ha-card {
-        border-radius: var(--ha-card-border-radius, 12px);
-        background: var(--ha-card-background, var(--card-background-color, #fff));
-        box-shadow: var(--ha-card-box-shadow, 0 2px 4px rgba(0, 0, 0, 0.1));
+        border-radius: var(--m3-radius-card);
+        background: var(--ha-card-background, var(--m3-surface-low));
+        box-shadow: var(--ha-card-box-shadow, var(--md-sys-elevation-level1, 0 2px 4px rgba(0, 0, 0, 0.1)));
         overflow: hidden;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
         position: relative;
         width: 100%;
         max-width: 100%;
@@ -4555,20 +4633,20 @@ class PassableVehicleCard extends LitElement {
         top: 18px;
         left: 50%;
         transform: translateX(-50%) translateY(-14px);
-        background: var(--primary-text-color);
-        color: var(--card-background-color, #fff);
+        background: var(--m3-on-surface);
+        color: var(--m3-surface-low);
         padding: 8px 16px;
-        border-radius: 999px;
+        border-radius: var(--m3-radius-full);
         font-size: 12.5px;
         font-weight: 700;
         pointer-events: none;
         opacity: 0;
-        transition: all 0.25s ease;
+        transition: opacity var(--m3-effects-default), transform var(--m3-spatial-fast);
         z-index: 10001;
         display: flex;
         align-items: center;
         gap: 6px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+        box-shadow: var(--md-sys-elevation-level3, 0 8px 24px rgba(0, 0, 0, 0.3));
       }
       .toast.show {
         opacity: 1;
@@ -4580,7 +4658,7 @@ class PassableVehicleCard extends LitElement {
         padding: 16px 16px 14px;
         display: flex;
         flex-direction: column;
-        border-bottom: 1px solid var(--divider-color, #e0e0e0);
+        border-bottom: 1px solid var(--m3-outline-variant);
         margin-bottom: 12px;
         gap: 4px;
       }
@@ -4592,16 +4670,19 @@ class PassableVehicleCard extends LitElement {
         width: 100%;
       }
       .title {
-        font-size: 24px;
-        font-weight: 500;
+        font-family: var(--ha-font-family-heading, var(--font-family, inherit));
+        font-size: var(--md-sys-typescale-emphasized-headline-small-size, 22px);
+        font-weight: var(--md-sys-typescale-emphasized-headline-small-weight, 600);
+        line-height: var(--md-sys-typescale-headline-small-line-height, 28px);
+        letter-spacing: var(--md-sys-typescale-headline-small-tracking, -0.01em);
         margin: 0;
-        letter-spacing: -0.01em;
         display: flex;
         align-items: center;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         min-width: 0;
+        color: var(--m3-on-surface);
       }
       .header-subtitle-row {
         display: flex;
@@ -4611,8 +4692,10 @@ class PassableVehicleCard extends LitElement {
         margin-top: 2px;
       }
       .subtitle {
-        color: var(--secondary-text-color, #757575);
-        font-size: 14px;
+        color: var(--m3-on-surface-variant);
+        font-size: var(--md-sys-typescale-body-medium-size, 14px);
+        line-height: var(--md-sys-typescale-body-medium-line-height, 20px);
+        font-weight: var(--md-sys-typescale-body-medium-weight, 400);
         margin: 0;
         white-space: nowrap;
         overflow: hidden;
@@ -4621,32 +4704,33 @@ class PassableVehicleCard extends LitElement {
       .header-state-chip {
         font-size: 11px;
         font-weight: 700;
-        padding: 3px 9px;
-        border-radius: 999px;
+        padding: 3px 10px;
+        border-radius: var(--m3-radius-full);
         text-transform: uppercase;
-        background: var(--secondary-background-color, rgba(128, 128, 128, 0.14));
-        color: var(--secondary-text-color);
+        letter-spacing: 0.03em;
+        background: var(--m3-surface-high);
+        color: var(--m3-on-surface-variant);
         flex-shrink: 0;
       }
       .header-state-chip.charging {
-        background: rgba(34, 197, 94, 0.16);
-        color: #16a34a;
+        background: color-mix(in srgb, var(--m3-good) 16%, transparent);
+        color: var(--m3-good);
       }
       .header-state-chip.driving {
-        background: rgba(99, 102, 241, 0.18);
-        color: #6366f1;
+        background: color-mix(in srgb, var(--m3-drive) 18%, transparent);
+        color: var(--m3-drive);
       }
       .header-state-chip.climate {
-        background: rgba(14, 165, 233, 0.16);
-        color: #0284c7;
+        background: color-mix(in srgb, var(--m3-climate) 16%, transparent);
+        color: var(--m3-climate);
       }
       .header-state-chip.alert {
-        background: rgba(245, 158, 11, 0.18);
-        color: #d97706;
+        background: color-mix(in srgb, var(--m3-warn) 18%, transparent);
+        color: var(--m3-warn);
       }
 
       .card-content {
-        padding: 10px 12px;
+        padding: 10px 12px 12px;
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -4659,39 +4743,43 @@ class PassableVehicleCard extends LitElement {
         padding-top: 0;
       }
 
-      /* SUMMARY STRIP (Sibling of .hvac-summary-strip & .light-summary-strip) */
+      /* SUMMARY STRIP */
       .vehicle-summary-strip {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        padding: 7px 12px;
-        border-radius: max(12px, calc(var(--ha-card-border-radius, 20px) - 8px));
-        min-height: 36px;
-        background: var(--secondary-background-color, rgba(128, 128, 128, 0.1));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.16));
+        padding: 8px 12px;
+        border-radius: var(--m3-radius-inner);
+        min-height: 40px;
+        background: var(--m3-surface);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
         cursor: pointer;
-        transition: all 0.2s ease;
+        transition: background var(--m3-effects-default), border-color var(--m3-effects-fast), transform var(--m3-spatial-fast);
         box-sizing: border-box;
       }
       .vehicle-summary-strip:hover {
-        border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.35);
+        background: color-mix(in srgb, var(--m3-surface) 92%, var(--m3-on-surface));
+        border-color: color-mix(in srgb, var(--m3-primary) 42%, transparent);
+      }
+      .vehicle-summary-strip:active {
+        transform: scale(0.99);
       }
       .vehicle-summary-strip.charging {
-        background: rgba(34, 197, 94, 0.08);
-        border-color: rgba(34, 197, 94, 0.32);
+        background: color-mix(in srgb, var(--m3-good) 12%, var(--m3-surface));
+        border-color: color-mix(in srgb, var(--m3-good) 34%, transparent);
       }
       .vehicle-summary-strip.driving {
-        background: rgba(99, 102, 241, 0.09);
-        border-color: rgba(99, 102, 241, 0.34);
+        background: color-mix(in srgb, var(--m3-drive) 12%, var(--m3-surface));
+        border-color: color-mix(in srgb, var(--m3-drive) 34%, transparent);
       }
       .vehicle-summary-strip.climate {
-        background: rgba(14, 165, 233, 0.09);
-        border-color: rgba(14, 165, 233, 0.32);
+        background: color-mix(in srgb, var(--m3-climate) 12%, var(--m3-surface));
+        border-color: color-mix(in srgb, var(--m3-climate) 34%, transparent);
       }
       .vehicle-summary-strip.alert {
-        background: rgba(245, 158, 11, 0.1);
-        border-color: rgba(245, 158, 11, 0.36);
+        background: color-mix(in srgb, var(--m3-warn) 14%, var(--m3-surface));
+        border-color: color-mix(in srgb, var(--m3-warn) 38%, transparent);
       }
       .summary-strip-left {
         display: flex;
@@ -4711,38 +4799,44 @@ class PassableVehicleCard extends LitElement {
       .summary-status-dot {
         width: 8px;
         height: 8px;
-        border-radius: 50%;
+        border-radius: var(--m3-radius-full);
         flex-shrink: 0;
-        background: var(--disabled-text-color, #94a3b8);
+        background: var(--m3-on-surface-variant);
+        opacity: 0.65;
       }
       .summary-status-dot.plugged {
-        background: #0284c7;
-        box-shadow: 0 0 6px rgba(2, 132, 199, 0.55);
+        opacity: 1;
+        background: var(--m3-info);
+        box-shadow: 0 0 6px color-mix(in srgb, var(--m3-info) 55%, transparent);
       }
       .summary-status-dot.charging {
-        background: #22c55e;
-        box-shadow: 0 0 7px rgba(34, 197, 94, 0.7);
+        opacity: 1;
+        background: var(--m3-good);
+        box-shadow: 0 0 7px color-mix(in srgb, var(--m3-good) 65%, transparent);
         animation: gentle-pulse 1.8s ease-in-out infinite;
       }
       .summary-status-dot.driving {
-        background: #6366f1;
-        box-shadow: 0 0 7px rgba(99, 102, 241, 0.7);
+        opacity: 1;
+        background: var(--m3-drive);
+        box-shadow: 0 0 7px color-mix(in srgb, var(--m3-drive) 65%, transparent);
         animation: gentle-pulse 1.6s ease-in-out infinite;
       }
       .summary-status-dot.climate {
-        background: #0ea5e9;
-        box-shadow: 0 0 7px rgba(14, 165, 233, 0.7);
+        opacity: 1;
+        background: var(--m3-climate);
+        box-shadow: 0 0 7px color-mix(in srgb, var(--m3-climate) 65%, transparent);
         animation: gentle-pulse 1.8s ease-in-out infinite;
       }
       .summary-status-dot.alert {
-        background: #f59e0b;
-        box-shadow: 0 0 7px rgba(245, 158, 11, 0.7);
+        opacity: 1;
+        background: var(--m3-warn);
+        box-shadow: 0 0 7px color-mix(in srgb, var(--m3-warn) 65%, transparent);
         animation: gentle-pulse 1.5s ease-in-out infinite;
       }
       .summary-status-label {
         font-size: 13.5px;
         font-weight: 700;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
         overflow: hidden;
         text-overflow: ellipsis;
       }
@@ -4754,9 +4848,10 @@ class PassableVehicleCard extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         font-size: 12.5px;
         font-weight: 600;
+        font-variant-numeric: tabular-nums;
       }
       .summary-meta-pill ha-icon {
         --mdc-icon-size: 14px;
@@ -4764,33 +4859,40 @@ class PassableVehicleCard extends LitElement {
       .summary-meta-pill.clickable {
         appearance: none;
         font-family: inherit;
-        background: var(--card-background-color, rgba(128, 128, 128, 0.1));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
-        border-radius: 999px;
-        padding: 2px 8px;
+        background: var(--m3-surface-highest);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        border-radius: var(--m3-radius-full);
+        padding: 4px 10px;
+        min-height: 28px;
         line-height: 1.25;
         cursor: pointer;
-        transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), border-color var(--m3-effects-fast), background-color var(--m3-effects-fast), color var(--m3-effects-fast);
       }
       .summary-meta-pill.clickable:hover {
-        border-color: var(--primary-color, #03a9f4);
-        color: var(--primary-text-color);
+        border-color: var(--m3-primary);
+        color: var(--m3-on-surface);
+        background: color-mix(in srgb, var(--m3-surface-highest) 90%, var(--m3-on-surface));
+      }
+      .summary-meta-pill.clickable:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
       }
       .summary-meta-pill.clickable.home ha-icon {
-        color: #16a34a;
+        color: var(--m3-good);
       }
       .summary-meta-pill.clickable.away {
-        background: rgba(14, 165, 233, 0.12);
-        border-color: rgba(14, 165, 233, 0.34);
-        color: #0284c7;
+        background: color-mix(in srgb, var(--m3-info) 14%, transparent);
+        border-color: color-mix(in srgb, var(--m3-info) 36%, transparent);
+        color: var(--m3-info);
       }
       .summary-meta-pill.clickable.away:hover {
-        background: rgba(14, 165, 233, 0.2);
+        background: color-mix(in srgb, var(--m3-info) 22%, transparent);
       }
       .summary-updated-text {
         font-size: 12px;
         font-weight: 600;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
+        font-variant-numeric: tabular-nums;
       }
       @media (max-width: 380px) {
         .summary-updated-text {
@@ -4798,34 +4900,40 @@ class PassableVehicleCard extends LitElement {
         }
       }
       .strip-circle-btn {
-        width: 28px;
-        height: 28px;
-        border-radius: 50%;
+        width: 34px;
+        height: 34px;
+        border-radius: var(--m3-radius-full);
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        background: var(--card-background-color, rgba(128, 128, 128, 0.1));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
-        color: var(--primary-text-color);
+        background: var(--m3-surface-highest);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        color: var(--m3-on-surface);
         cursor: pointer;
         padding: 0;
-        transition: all 0.15s ease;
+        flex-shrink: 0;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), border-color var(--m3-effects-fast);
       }
       .strip-circle-btn:hover {
-        border-color: var(--primary-color, #03a9f4);
+        border-color: var(--m3-primary);
+        background: color-mix(in srgb, var(--m3-surface-highest) 88%, var(--m3-on-surface));
+      }
+      .strip-circle-btn:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.92);
       }
       .strip-circle-btn.locked {
-        color: #16a34a;
-        border-color: rgba(34, 197, 94, 0.35);
-        background: rgba(34, 197, 94, 0.12);
+        color: var(--m3-good);
+        border-color: color-mix(in srgb, var(--m3-good) 36%, transparent);
+        background: color-mix(in srgb, var(--m3-good) 14%, transparent);
       }
       .strip-circle-btn.unlocked {
-        color: #d97706;
-        border-color: rgba(245, 158, 11, 0.45);
-        background: rgba(245, 158, 11, 0.16);
+        color: var(--m3-warn);
+        border-color: color-mix(in srgb, var(--m3-warn) 44%, transparent);
+        background: color-mix(in srgb, var(--m3-warn) 16%, transparent);
       }
 
-      /* VEHICLE ZONE SUMMARY TILE (Sibling of .hvac-unit-card & .light-zone-card) */
+      /* VEHICLE ZONE SUMMARY TILE */
       .vehicles-stack {
         display: flex;
         flex-direction: column;
@@ -4834,39 +4942,42 @@ class PassableVehicleCard extends LitElement {
       .vehicle-zone-card {
         position: relative;
         overflow: hidden;
-        background: var(--secondary-background-color, rgba(128, 128, 128, 0.1));
-        border-radius: max(12px, calc(var(--ha-card-border-radius, 20px) - 8px));
-        padding: 10px 12px 12px;
+        background: var(--m3-surface);
+        border-radius: var(--m3-radius-inner);
+        padding: 12px 13px 13px;
         display: flex;
         flex-direction: column;
         gap: 6px;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.14));
-        transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+        transition: background var(--m3-effects-default), border-color var(--m3-effects-fast), box-shadow var(--m3-effects-default), transform var(--m3-spatial-fast);
         cursor: pointer;
       }
       .vehicle-zone-card:hover {
-        border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.38);
-        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
+        border-color: color-mix(in srgb, var(--m3-primary) 42%, transparent);
+        box-shadow: var(--md-sys-elevation-level2, 0 3px 10px rgba(0, 0, 0, 0.1));
+      }
+      .vehicle-zone-card:active {
+        transform: scale(0.992);
       }
       .vehicle-zone-card.active-charging {
-        background: rgba(34, 197, 94, 0.1);
-        border-color: rgba(34, 197, 94, 0.45);
-        box-shadow: 0 3px 12px rgba(34, 197, 94, 0.14);
+        background: color-mix(in srgb, var(--m3-good) 10%, var(--m3-surface));
+        border-color: color-mix(in srgb, var(--m3-good) 42%, transparent);
+        box-shadow: 0 3px 12px color-mix(in srgb, var(--m3-good) 14%, transparent);
       }
       .vehicle-zone-card.active-driving {
-        background: rgba(99, 102, 241, 0.1);
-        border-color: rgba(99, 102, 241, 0.45);
-        box-shadow: 0 3px 12px rgba(99, 102, 241, 0.14);
+        background: color-mix(in srgb, var(--m3-drive) 10%, var(--m3-surface));
+        border-color: color-mix(in srgb, var(--m3-drive) 42%, transparent);
+        box-shadow: 0 3px 12px color-mix(in srgb, var(--m3-drive) 14%, transparent);
       }
       .vehicle-zone-card.active-climate {
-        background: rgba(14, 165, 233, 0.1);
-        border-color: rgba(14, 165, 233, 0.45);
-        box-shadow: 0 3px 12px rgba(14, 165, 233, 0.14);
+        background: color-mix(in srgb, var(--m3-climate) 10%, var(--m3-surface));
+        border-color: color-mix(in srgb, var(--m3-climate) 42%, transparent);
+        box-shadow: 0 3px 12px color-mix(in srgb, var(--m3-climate) 14%, transparent);
       }
       .vehicle-zone-card.state-alert {
-        background: rgba(245, 158, 11, 0.1);
-        border-color: rgba(245, 158, 11, 0.48);
-        box-shadow: 0 3px 12px rgba(245, 158, 11, 0.14);
+        background: color-mix(in srgb, var(--m3-warn) 10%, var(--m3-surface));
+        border-color: color-mix(in srgb, var(--m3-warn) 46%, transparent);
+        box-shadow: 0 3px 12px color-mix(in srgb, var(--m3-warn) 14%, transparent);
       }
 
       .summary-sparkline-layer {
@@ -4906,28 +5017,28 @@ class PassableVehicleCard extends LitElement {
       .vehicle-thumb-wrap {
         width: 72px;
         height: 44px;
-        border-radius: 10px;
+        border-radius: var(--m3-radius-md);
         display: flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
         padding: 3px 5px;
         box-sizing: border-box;
-        background: var(--card-background-color, rgba(128, 128, 128, 0.12));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.18));
+        background: var(--m3-surface-high);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
         overflow: hidden;
       }
       .vehicle-thumb-wrap.active-charging {
-        border-color: rgba(34, 197, 94, 0.45);
-        box-shadow: 0 0 10px rgba(34, 197, 94, 0.22);
+        border-color: color-mix(in srgb, var(--m3-good) 45%, transparent);
+        box-shadow: 0 0 10px color-mix(in srgb, var(--m3-good) 22%, transparent);
       }
       .vehicle-thumb-wrap.active-driving {
-        border-color: rgba(99, 102, 241, 0.45);
-        box-shadow: 0 0 10px rgba(99, 102, 241, 0.24);
+        border-color: color-mix(in srgb, var(--m3-drive) 45%, transparent);
+        box-shadow: 0 0 10px color-mix(in srgb, var(--m3-drive) 24%, transparent);
       }
       .vehicle-thumb-wrap.active-climate {
-        border-color: rgba(14, 165, 233, 0.45);
-        box-shadow: 0 0 10px rgba(14, 165, 233, 0.22);
+        border-color: color-mix(in srgb, var(--m3-climate) 45%, transparent);
+        box-shadow: 0 0 10px color-mix(in srgb, var(--m3-climate) 22%, transparent);
       }
       .vehicle-thumb-img {
         max-width: 100%;
@@ -4938,37 +5049,37 @@ class PassableVehicleCard extends LitElement {
       .vehicle-icon-wrap {
         width: 40px;
         height: 40px;
-        border-radius: 11px;
+        border-radius: var(--m3-radius-md);
         display: flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-        background: rgba(128, 128, 128, 0.14);
-        color: var(--secondary-text-color);
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.16));
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface-variant);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
       }
       .vehicle-icon-wrap.compact {
         width: 36px;
         height: 36px;
-        border-radius: 10px;
+        border-radius: var(--m3-radius-md);
       }
       .vehicle-icon-wrap.active-charging {
-        background: rgba(34, 197, 94, 0.2);
-        color: #16a34a;
-        border-color: rgba(34, 197, 94, 0.45);
-        box-shadow: 0 0 8px rgba(34, 197, 94, 0.22);
+        background: color-mix(in srgb, var(--m3-good) 20%, transparent);
+        color: var(--m3-good);
+        border-color: color-mix(in srgb, var(--m3-good) 45%, transparent);
+        box-shadow: 0 0 8px color-mix(in srgb, var(--m3-good) 22%, transparent);
       }
       .vehicle-icon-wrap.active-driving {
-        background: rgba(99, 102, 241, 0.2);
-        color: #6366f1;
-        border-color: rgba(99, 102, 241, 0.45);
-        box-shadow: 0 0 8px rgba(99, 102, 241, 0.22);
+        background: color-mix(in srgb, var(--m3-drive) 20%, transparent);
+        color: var(--m3-drive);
+        border-color: color-mix(in srgb, var(--m3-drive) 45%, transparent);
+        box-shadow: 0 0 8px color-mix(in srgb, var(--m3-drive) 22%, transparent);
       }
       .vehicle-icon-wrap.active-climate {
-        background: rgba(14, 165, 233, 0.2);
-        color: #0284c7;
-        border-color: rgba(14, 165, 233, 0.45);
-        box-shadow: 0 0 8px rgba(14, 165, 233, 0.22);
+        background: color-mix(in srgb, var(--m3-climate) 20%, transparent);
+        color: var(--m3-climate);
+        border-color: color-mix(in srgb, var(--m3-climate) 45%, transparent);
+        box-shadow: 0 0 8px color-mix(in srgb, var(--m3-climate) 22%, transparent);
       }
 
       .vehicle-zone-title-wrap {
@@ -4987,9 +5098,10 @@ class PassableVehicleCard extends LitElement {
         min-width: 0;
       }
       .vehicle-zone-title {
-        font-size: 16px;
+        font-family: var(--ha-font-family-heading, var(--font-family, inherit));
+        font-size: var(--md-sys-typescale-title-medium-size, 16px);
         font-weight: 700;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
         margin: 0;
         line-height: 1.2;
         letter-spacing: -0.01em;
@@ -5003,7 +5115,7 @@ class PassableVehicleCard extends LitElement {
         gap: 6px;
         font-size: 13px;
         font-weight: 600;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         min-width: 0;
         line-height: 1.25;
       }
@@ -5019,13 +5131,13 @@ class PassableVehicleCard extends LitElement {
         flex-shrink: 0;
       }
       .vehicle-sub-inline.active-charging {
-        color: #16a34a;
+        color: var(--m3-good);
       }
       .vehicle-sub-inline.active-climate {
-        color: #0284c7;
+        color: var(--m3-climate);
       }
       .vehicle-sub-inline.active-driving {
-        color: #6366f1;
+        color: var(--m3-drive);
       }
       .sub-truncate {
         white-space: nowrap;
@@ -5036,26 +5148,33 @@ class PassableVehicleCard extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        padding: 2px 7px;
-        border-radius: 999px;
-        background: var(--card-background-color, rgba(128, 128, 128, 0.12));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
-        color: var(--primary-text-color);
+        padding: 3px 9px;
+        min-height: 26px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-surface-high);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        color: var(--m3-on-surface);
         font-family: inherit;
         font-size: 12px;
         font-weight: 700;
         cursor: pointer;
         white-space: nowrap;
         flex-shrink: 0;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), border-color var(--m3-effects-fast);
       }
       .vehicle-inline-tray-btn ha-icon {
         --mdc-icon-size: 14px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
       .vehicle-inline-tray-btn.open,
       .vehicle-inline-tray-btn:hover {
-        border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-        background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+        border-color: color-mix(in srgb, var(--m3-primary) 45%, transparent);
+        background: var(--m3-primary-container);
+        color: var(--m3-on-primary-container);
+      }
+      .vehicle-inline-tray-btn:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
       }
 
       /* RIGHT READOUT: HERO VS DUAL RINGS */
@@ -5068,10 +5187,11 @@ class PassableVehicleCard extends LitElement {
         font-variant-numeric: tabular-nums;
       }
       .vehicle-primary-val {
+        font-family: var(--ha-font-family-heading, var(--font-family, inherit));
         font-size: 26px;
         font-weight: 800;
         line-height: 1;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
         letter-spacing: -0.03em;
       }
       .vehicle-primary-sub {
@@ -5080,15 +5200,15 @@ class PassableVehicleCard extends LitElement {
         gap: 4px;
         font-size: 13px;
         font-weight: 700;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         margin-top: 3px;
         white-space: nowrap;
       }
       .vehicle-plug-inline.charging {
-        color: #16a34a;
+        color: var(--m3-good);
       }
       .vehicle-plug-inline.plugged {
-        color: #0284c7;
+        color: var(--m3-info);
       }
 
       .summary-rings-pair {
@@ -5121,12 +5241,12 @@ class PassableVehicleCard extends LitElement {
         font-size: 11.5px;
         font-weight: 800;
         font-variant-numeric: tabular-nums;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
       }
       .summary-ring-label {
         font-size: 11px;
         font-weight: 600;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         line-height: 1;
       }
 
@@ -5139,35 +5259,44 @@ class PassableVehicleCard extends LitElement {
         gap: 6px;
         margin-top: 4px;
         padding-top: 7px;
-        border-top: 1px dashed var(--divider-color, rgba(128, 128, 128, 0.24));
+        border-top: 1px dashed var(--m3-outline-variant);
       }
       .telemetry-mini-card {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 6px;
-        padding: 6px 9px;
-        border-radius: 8px;
-        background: var(--card-background-color, rgba(128, 128, 128, 0.08));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.16));
+        padding: 7px 10px;
+        border-radius: var(--m3-radius-md);
+        background: var(--m3-surface-high);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
         cursor: pointer;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), border-color var(--m3-effects-fast), background var(--m3-effects-fast);
+      }
+      .telemetry-mini-card:hover {
+        border-color: var(--m3-primary);
+        background: var(--m3-surface-highest);
+      }
+      .telemetry-mini-card:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.97);
       }
       .t-mini-label {
         font-size: 12px;
         font-weight: 600;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
       .t-mini-val {
         font-size: 12.5px;
         font-weight: 800;
         font-variant-numeric: tabular-nums;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
       }
       .t-mini-val.tone-good {
-        color: #16a34a;
+        color: var(--m3-good);
       }
       .t-mini-val.tone-danger {
-        color: #ef4444;
+        color: var(--m3-danger);
       }
 
       /* HAIRLINE BATTERY PROGRESS BAR */
@@ -5176,8 +5305,8 @@ class PassableVehicleCard extends LitElement {
         left: 0;
         right: 0;
         bottom: 0;
-        height: 3px;
-        background: rgba(148, 163, 184, 0.16);
+        height: 4px;
+        background: var(--m3-surface-highest);
         z-index: 2;
       }
       .tile-hairline-fill {
@@ -5207,7 +5336,7 @@ class PassableVehicleCard extends LitElement {
         top: 0;
         bottom: 0;
         width: 2px;
-        background: var(--primary-text-color);
+        background: var(--m3-on-surface);
         opacity: 0.6;
       }
 
@@ -5216,8 +5345,8 @@ class PassableVehicleCard extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        padding: 2px 8px;
-        border-radius: 999px;
+        padding: 3px 9px;
+        border-radius: var(--m3-radius-full);
         font-size: 12px;
         font-weight: 700;
         line-height: 1.25;
@@ -5225,49 +5354,56 @@ class PassableVehicleCard extends LitElement {
         flex-shrink: 0;
         border: 1px solid transparent;
         font-family: inherit;
+        font-variant-numeric: tabular-nums;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), border-color var(--m3-effects-fast);
       }
       .zone-inline-chip.clickable {
         cursor: pointer;
+        min-height: 30px;
+      }
+      .zone-inline-chip.clickable:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
       }
       .zone-inline-chip.neutral {
-        background: rgba(128, 128, 128, 0.14);
-        color: var(--secondary-text-color);
-        border-color: rgba(128, 128, 128, 0.24);
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface-variant);
+        border-color: color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
       }
       .zone-inline-chip.info {
-        background: rgba(14, 165, 233, 0.16);
-        color: #0284c7;
-        border-color: rgba(14, 165, 233, 0.3);
+        background: color-mix(in srgb, var(--m3-info) 16%, transparent);
+        color: var(--m3-info);
+        border-color: color-mix(in srgb, var(--m3-info) 32%, transparent);
       }
       .zone-inline-chip.success {
-        background: rgba(34, 197, 94, 0.16);
-        color: #16a34a;
-        border-color: rgba(34, 197, 94, 0.32);
+        background: color-mix(in srgb, var(--m3-good) 16%, transparent);
+        color: var(--m3-good);
+        border-color: color-mix(in srgb, var(--m3-good) 32%, transparent);
       }
       .zone-inline-chip.warning {
-        background: rgba(245, 158, 11, 0.16);
-        color: #d97706;
-        border-color: rgba(245, 158, 11, 0.36);
+        background: color-mix(in srgb, var(--m3-warn) 16%, transparent);
+        color: var(--m3-warn);
+        border-color: color-mix(in srgb, var(--m3-warn) 36%, transparent);
       }
       .zone-inline-chip.danger {
-        background: rgba(239, 68, 68, 0.16);
-        color: #dc2626;
-        border-color: rgba(239, 68, 68, 0.36);
+        background: color-mix(in srgb, var(--m3-danger) 16%, transparent);
+        color: var(--m3-danger);
+        border-color: color-mix(in srgb, var(--m3-danger) 36%, transparent);
       }
       .zone-inline-chip.driving {
-        background: rgba(99, 102, 241, 0.16);
-        color: #6366f1;
-        border-color: rgba(99, 102, 241, 0.36);
+        background: color-mix(in srgb, var(--m3-drive) 16%, transparent);
+        color: var(--m3-drive);
+        border-color: color-mix(in srgb, var(--m3-drive) 36%, transparent);
       }
       .zone-inline-chip.location {
-        background: rgba(34, 197, 94, 0.14);
-        color: #16a34a;
-        border-color: rgba(34, 197, 94, 0.32);
+        background: color-mix(in srgb, var(--m3-good) 14%, transparent);
+        color: var(--m3-good);
+        border-color: color-mix(in srgb, var(--m3-good) 32%, transparent);
       }
       .zone-inline-chip.location.away {
-        background: rgba(14, 165, 233, 0.16);
-        color: #0284c7;
-        border-color: rgba(14, 165, 233, 0.34);
+        background: color-mix(in srgb, var(--m3-info) 16%, transparent);
+        color: var(--m3-info);
+        border-color: color-mix(in srgb, var(--m3-info) 34%, transparent);
       }
 
       .vehicle-footer-strip {
@@ -5288,45 +5424,59 @@ class PassableVehicleCard extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        padding: 3px 9px;
-        border-radius: 999px;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
-        background: var(--secondary-background-color, rgba(128, 128, 128, 0.1));
-        color: var(--secondary-text-color);
+        padding: 5px 11px;
+        min-height: 32px;
+        border-radius: var(--m3-radius-full);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        background: var(--m3-surface);
+        color: var(--m3-on-surface-variant);
         font-family: inherit;
         font-size: 12px;
         font-weight: 700;
         cursor: pointer;
-        transition: all 0.15s ease;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), border-color var(--m3-effects-fast), color var(--m3-effects-fast);
       }
       .footer-chip:hover {
-        border-color: var(--primary-color, #03a9f4);
-        color: var(--primary-text-color);
+        border-color: var(--m3-primary);
+        color: var(--m3-on-surface);
+        background: var(--m3-surface-high);
+      }
+      .footer-chip:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
       }
       .footer-chip.info {
-        background: rgba(14, 165, 233, 0.14);
-        border-color: rgba(14, 165, 233, 0.38);
-        color: #0284c7;
+        background: color-mix(in srgb, var(--m3-info) 14%, transparent);
+        border-color: color-mix(in srgb, var(--m3-info) 38%, transparent);
+        color: var(--m3-info);
       }
       .footer-chip.success {
-        background: rgba(34, 197, 94, 0.14);
-        border-color: rgba(34, 197, 94, 0.38);
-        color: #16a34a;
+        background: color-mix(in srgb, var(--m3-good) 14%, transparent);
+        border-color: color-mix(in srgb, var(--m3-good) 38%, transparent);
+        color: var(--m3-good);
       }
       .footer-chip.warning {
-        background: rgba(245, 158, 11, 0.16);
-        border-color: rgba(245, 158, 11, 0.42);
-        color: #d97706;
+        background: color-mix(in srgb, var(--m3-warn) 16%, transparent);
+        border-color: color-mix(in srgb, var(--m3-warn) 42%, transparent);
+        color: var(--m3-warn);
       }
       .footer-command-link {
         background: none;
         border: none;
-        padding: 2px 4px;
+        padding: 6px 8px;
+        border-radius: var(--m3-radius-full);
         font-family: inherit;
         font-size: 12.5px;
         font-weight: 700;
-        color: var(--primary-color, #0284c7);
+        color: var(--m3-primary);
         cursor: pointer;
+        transition: background var(--m3-effects-fast), transform var(--m3-spatial-fast);
+      }
+      .footer-command-link:hover {
+        background: var(--m3-state-hover);
+      }
+      .footer-command-link:active {
+        transform: scale(0.96);
       }
 
       /* ANIMATIONS */
@@ -5370,9 +5520,9 @@ class PassableVehicleCard extends LitElement {
       .popup-overlay {
         position: fixed;
         inset: 0;
-        background-color: var(--mdc-dialog-scrim-color, var(--dialog-backdrop-background, rgba(0, 0, 0, 0.35)));
-        backdrop-filter: var(--dialog-backdrop-filter, none);
-        -webkit-backdrop-filter: var(--dialog-backdrop-filter, none);
+        background-color: var(--mdc-dialog-scrim-color, var(--dialog-backdrop-background, rgba(0, 0, 0, 0.32)));
+        backdrop-filter: var(--ha-dialog-scrim-backdrop-filter, var(--dialog-backdrop-filter, none));
+        -webkit-backdrop-filter: var(--ha-dialog-scrim-backdrop-filter, var(--dialog-backdrop-filter, none));
         display: flex;
         justify-content: center;
         align-items: center;
@@ -5380,32 +5530,34 @@ class PassableVehicleCard extends LitElement {
         box-sizing: border-box;
         overscroll-behavior: contain;
         z-index: 9999;
-        animation: ha-popup-backdrop-fade-in 240ms cubic-bezier(0.2, 0, 0, 1) forwards;
+        animation: ha-popup-backdrop-fade-in var(--m3-effects-default) forwards;
+        will-change: opacity;
       }
       .popup-overlay.closing {
-        animation: ha-popup-backdrop-fade-out 180ms cubic-bezier(0.2, 0, 0, 1) forwards;
+        animation: ha-popup-backdrop-fade-out var(--m3-effects-fast) forwards;
       }
       .popup-content {
-        background-color: var(--ha-card-background, var(--card-background-color, #fff));
+        background-color: var(--ha-dialog-surface-background, var(--m3-surface-high));
         padding: 16px 18px 20px;
-        border-radius: var(--ha-dialog-border-radius, var(--ha-card-border-radius, 24px));
+        border-radius: var(--ha-dialog-border-radius, var(--m3-radius-card));
         width: 100%;
         max-width: 520px;
         max-height: 90vh;
         overflow: hidden;
         overscroll-behavior: contain;
         touch-action: pan-y;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
         display: flex;
         flex-direction: column;
         gap: 10px;
-        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
-        border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.1));
+        box-shadow: var(--md-sys-elevation-level3, 0 16px 40px rgba(0, 0, 0, 0.35));
+        border: none;
         box-sizing: border-box;
-        animation: ha-popup-dialog-in 240ms cubic-bezier(0.2, 0, 0, 1) forwards;
+        animation: ha-popup-dialog-in var(--m3-spatial-default) forwards;
+        will-change: transform, opacity;
       }
       .popup-content.closing {
-        animation: ha-popup-dialog-out 180ms cubic-bezier(0.2, 0, 0, 1) forwards;
+        animation: ha-popup-dialog-out var(--m3-effects-fast) forwards;
       }
       .drag-handle {
         display: none;
@@ -5413,10 +5565,11 @@ class PassableVehicleCard extends LitElement {
       .popup-header {
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        justify-content: flex-start;
         gap: 10px;
         padding-bottom: 10px;
-        border-bottom: 1px solid var(--divider-color, rgba(128, 128, 128, 0.16));
+        border-bottom: 1px solid var(--m3-outline-variant);
+        flex-shrink: 0;
       }
       .popup-header-left {
         display: flex;
@@ -5430,16 +5583,18 @@ class PassableVehicleCard extends LitElement {
       }
       .popup-header h3 {
         margin: 0;
-        font-size: 16px;
-        font-weight: 700;
-        color: var(--primary-text-color);
+        font-family: var(--ha-font-family-heading, var(--font-family, inherit));
+        font-size: var(--md-sys-typescale-title-large-size, 1.15rem);
+        font-weight: var(--md-sys-typescale-emphasized-title-large-weight, 600);
+        line-height: var(--md-sys-typescale-title-large-line-height, 1.3);
+        color: var(--ha-dialog-header-title-color, var(--m3-on-surface));
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
       .popup-header-sub {
         font-size: 12px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
         overflow: hidden;
@@ -5449,22 +5604,34 @@ class PassableVehicleCard extends LitElement {
         display: flex;
         align-items: center;
         gap: 6px;
+        margin-left: auto;
         flex-shrink: 0;
       }
       .close-button {
-        background: none;
+        background: transparent;
         border: none;
-        padding: 4px;
+        width: 40px;
+        height: 40px;
+        padding: 0;
         cursor: pointer;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface-variant);
         display: flex;
         align-items: center;
         justify-content: center;
-        border-radius: 50%;
+        border-radius: var(--m3-radius-full);
+        flex-shrink: 0;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast);
       }
       .close-button:hover {
-        background-color: rgba(128, 128, 128, 0.15);
+        background-color: var(--m3-state-hover);
+        color: var(--m3-on-surface);
       }
+      .close-button:active {
+        background-color: var(--m3-state-press);
+        border-radius: var(--m3-radius-md);
+        transform: scale(0.92);
+      }
+      .close-button ha-icon { --mdc-icon-size: 20px; }
 
       .vehicle-switcher-row {
         display: flex;
@@ -5475,28 +5642,39 @@ class PassableVehicleCard extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        padding: 4px 10px;
-        border-radius: 999px;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
-        background: var(--secondary-background-color, rgba(128, 128, 128, 0.1));
-        color: var(--secondary-text-color);
+        padding: 6px 12px;
+        min-height: 32px;
+        border-radius: var(--m3-radius-full);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        background: var(--m3-surface);
+        color: var(--m3-on-surface-variant);
         font-family: inherit;
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), border-color var(--m3-effects-fast);
+      }
+      .vehicle-switch-pill:hover {
+        color: var(--m3-on-surface);
+        background: var(--m3-surface-highest);
+      }
+      .vehicle-switch-pill:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
       }
       .vehicle-switch-pill.active {
-        background: var(--primary-color, #3b82f6);
-        border-color: var(--primary-color, #3b82f6);
-        color: var(--text-primary-color, #ffffff);
+        background: var(--m3-primary-container);
+        border-color: color-mix(in srgb, var(--m3-primary) 45%, transparent);
+        color: var(--m3-on-primary-container);
+        font-weight: 700;
       }
 
       .popup-tabs {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
-        background: var(--secondary-background-color, rgba(128, 128, 128, 0.12));
+        background: var(--m3-surface);
         padding: 4px;
-        border-radius: 14px;
+        border-radius: var(--m3-radius-lg);
         gap: 4px;
         box-sizing: border-box;
       }
@@ -5505,30 +5683,39 @@ class PassableVehicleCard extends LitElement {
       }
       .popup-tab {
         min-width: 0;
+        min-height: 40px;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 3px;
-        padding: 7px 4px;
-        border-radius: 10px;
+        padding: 7px 6px;
+        border-radius: var(--m3-radius-md);
         background: transparent;
         border: none;
         font-family: inherit;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
-        transition: all 0.2s ease;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), box-shadow var(--m3-effects-fast);
       }
       .popup-tab ha-icon {
         --mdc-icon-size: 16px;
       }
+      .popup-tab:hover:not(.active-tab) {
+        background: var(--m3-state-hover);
+        color: var(--m3-on-surface);
+      }
+      .popup-tab:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.96);
+      }
       .popup-tab.active-tab {
-        background: var(--primary-color, #3b82f6);
-        color: var(--text-primary-color, #ffffff);
+        background: var(--m3-primary);
+        color: var(--m3-on-primary);
         font-weight: 700;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+        box-shadow: var(--md-sys-elevation-level1, 0 2px 8px rgba(0, 0, 0, 0.2));
       }
       @media (max-width: 460px) {
         .popup-tabs {
@@ -5556,8 +5743,8 @@ class PassableVehicleCard extends LitElement {
         width: 5px;
       }
       .thin-scroll::-webkit-scrollbar-thumb {
-        background: rgba(148, 163, 184, 0.35);
-        border-radius: 999px;
+        background: color-mix(in srgb, var(--m3-on-surface-variant) 35%, transparent);
+        border-radius: var(--m3-radius-full);
       }
 
       .view-container {
@@ -5579,9 +5766,9 @@ class PassableVehicleCard extends LitElement {
       }
 
       .passable-section-card {
-        background: var(--secondary-background-color, rgba(128, 128, 128, 0.08));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.14));
-        border-radius: 16px;
+        background: var(--m3-surface);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+        border-radius: var(--m3-radius-lg);
         padding: 12px 13px;
         display: flex;
         flex-direction: column;
@@ -5594,27 +5781,27 @@ class PassableVehicleCard extends LitElement {
         gap: 8px;
       }
       .passable-section-title {
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 800;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.05em;
         text-transform: uppercase;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface-variant);
       }
 
       /* OVERVIEW HERO VISUAL */
       .viz-container {
         position: relative;
         min-height: 205px;
-        background: var(--secondary-background-color, rgba(128, 128, 128, 0.08));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.14));
-        border-radius: 16px;
+        background: var(--m3-surface);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+        border-radius: var(--m3-radius-lg);
         display: flex;
         align-items: center;
         justify-content: center;
         overflow: hidden;
       }
       .viz-container.engine-active {
-        border-color: rgba(99, 102, 241, 0.4);
+        border-color: color-mix(in srgb, var(--m3-drive) 42%, transparent);
       }
       .charging-effect,
       .climate-flow-container,
@@ -5628,7 +5815,7 @@ class PassableVehicleCard extends LitElement {
         position: absolute;
         bottom: 0;
         width: 40px;
-        background: linear-gradient(to top, rgba(34, 197, 94, 0.45), transparent);
+        background: linear-gradient(to top, color-mix(in srgb, var(--m3-good) 45%, transparent), transparent);
         filter: blur(8px);
         opacity: 0;
         transform-origin: bottom;
@@ -5645,9 +5832,9 @@ class PassableVehicleCard extends LitElement {
         position: absolute;
         background: linear-gradient(
           90deg,
-          rgba(14, 165, 233, 0) 0%,
-          rgba(14, 165, 233, 0.45) 50%,
-          rgba(14, 165, 233, 0) 100%
+          transparent 0%,
+          color-mix(in srgb, var(--m3-climate) 45%, transparent) 50%,
+          transparent 100%
         );
         border-radius: 10px;
         filter: blur(5px);
@@ -5665,8 +5852,8 @@ class PassableVehicleCard extends LitElement {
         position: absolute;
         bottom: 18px;
         height: 4px;
-        border-radius: 999px;
-        background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.6), transparent);
+        border-radius: var(--m3-radius-full);
+        background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--m3-drive) 60%, transparent), transparent);
         animation: windFlow 1.8s infinite linear;
       }
       .m1 { left: 12%; width: 35%; }
@@ -5690,44 +5877,60 @@ class PassableVehicleCard extends LitElement {
       }
       .fallback-icon {
         --mdc-icon-size: 120px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         opacity: 0.4;
       }
       .door-overlay {
         position: absolute;
         top: 10px;
         left: 10px;
-        background: var(--ha-card-background, var(--card-background-color, #fff));
-        padding: 5px 11px;
-        border-radius: 999px;
+        background: var(--m3-surface-high);
+        padding: 6px 12px;
+        border-radius: var(--m3-radius-full);
         display: flex;
         align-items: center;
         gap: 5px;
         font-size: 12px;
         font-weight: 700;
         z-index: 2;
-        border: 1px solid var(--divider-color);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
         cursor: pointer;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast);
       }
-      .door-overlay.closed { color: var(--success-color, #22c55e); }
-      .door-overlay.open { color: var(--error-color, #ef4444); }
+      .door-overlay:hover {
+        background: var(--m3-surface-highest);
+      }
+      .door-overlay:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
+      }
+      .door-overlay.closed { color: var(--m3-good); }
+      .door-overlay.open { color: var(--m3-danger); }
       .door-overlay ha-icon { --mdc-icon-size: 16px; }
 
       .overlay-icon {
         position: absolute;
-        background: var(--ha-card-background, var(--card-background-color, #fff));
-        border-radius: 50%;
-        width: 36px;
-        height: 36px;
+        background: var(--m3-surface-high);
+        border-radius: var(--m3-radius-full);
+        width: 38px;
+        height: 38px;
         display: flex;
         align-items: center;
         justify-content: center;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+        box-shadow: var(--md-sys-elevation-level1, 0 2px 6px rgba(0, 0, 0, 0.18));
         cursor: pointer;
         z-index: 2;
-        border: 1px solid var(--divider-color);
-        color: var(--primary-text-color);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        color: var(--m3-on-surface);
         padding: 0;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast);
+      }
+      .overlay-icon:hover {
+        background: var(--m3-surface-highest);
+      }
+      .overlay-icon:active {
+        border-radius: var(--m3-radius-md);
+        transform: scale(0.92);
       }
       .top-right { top: 10px; right: 10px; }
       .bottom-left { bottom: 10px; left: 10px; }
@@ -5738,17 +5941,18 @@ class PassableVehicleCard extends LitElement {
         top: 46%;
         left: 50%;
         transform: translate(-50%, -50%);
-        background: rgba(var(--rgb-card-background-color, 128, 128, 128), 0.35);
-        backdrop-filter: blur(2px);
+        background: color-mix(in srgb, var(--m3-surface-high) 80%, transparent);
+        backdrop-filter: blur(4px);
         width: 74px;
         height: 74px;
-        border-radius: 50%;
+        border-radius: var(--m3-radius-full);
         border: 2px solid;
         display: flex;
         flex-direction: column;
         justify-content: center;
         align-items: center;
         z-index: 4;
+        font-variant-numeric: tabular-nums;
       }
       .climate-bubble ha-icon { --mdc-icon-size: 24px; }
       .climate-bubble span { font-size: 15px; font-weight: 800; }
@@ -5772,8 +5976,8 @@ class PassableVehicleCard extends LitElement {
         transform: rotate(90deg);
       }
       .ring-bg {
-        fill: var(--ha-card-background, var(--card-background-color, #fff));
-        stroke: var(--divider-color);
+        fill: var(--m3-surface-high);
+        stroke: var(--m3-outline-variant);
         stroke-width: 8;
       }
       .ring-progress {
@@ -5788,20 +5992,21 @@ class PassableVehicleCard extends LitElement {
         flex-direction: column;
         align-items: center;
         line-height: 1.05;
+        font-variant-numeric: tabular-nums;
       }
       .ring-val {
         font-size: 16px;
         font-weight: 800;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
       }
       .ring-range {
         font-size: 11px;
         font-weight: 600;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
       .ring-charge-icon {
         --mdc-icon-size: 15px;
-        color: var(--success-color, #22c55e);
+        color: var(--m3-good);
       }
 
       /* 4-KPI GRID */
@@ -5819,35 +6024,41 @@ class PassableVehicleCard extends LitElement {
         display: flex;
         flex-direction: column;
         gap: 2px;
-        padding: 8px 10px;
-        border-radius: 12px;
-        background: var(--secondary-background-color, rgba(128, 128, 128, 0.08));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.16));
+        padding: 9px 11px;
+        border-radius: var(--m3-radius-md);
+        background: var(--m3-surface);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), border-color var(--m3-effects-fast), background var(--m3-effects-fast);
       }
       .vehicle-kpi-card.clickable {
         cursor: pointer;
       }
       .vehicle-kpi-card.clickable:hover {
-        border-color: var(--primary-color, #03a9f4);
+        border-color: var(--m3-primary);
+        background: var(--m3-surface-high);
+      }
+      .vehicle-kpi-card.clickable:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.97);
       }
       .kpi-label {
         font-size: 11px;
         font-weight: 800;
-        letter-spacing: 0.03em;
-        color: var(--secondary-text-color);
+        letter-spacing: 0.04em;
+        color: var(--m3-on-surface-variant);
       }
       .kpi-val {
         font-size: 16px;
         font-weight: 800;
         font-variant-numeric: tabular-nums;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
       }
-      .kpi-val.good { color: #16a34a; }
-      .kpi-val.warn { color: #d97706; }
-      .kpi-val.danger { color: #ef4444; }
+      .kpi-val.good { color: var(--m3-good); }
+      .kpi-val.warn { color: var(--m3-warn); }
+      .kpi-val.danger { color: var(--m3-danger); }
       .kpi-sub {
         font-size: 12px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
 
       .quick-actions-banner {
@@ -5859,7 +6070,7 @@ class PassableVehicleCard extends LitElement {
       }
       .quick-actions-sub {
         font-size: 12px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         margin-top: 2px;
       }
       .quick-actions-btns {
@@ -5867,20 +6078,32 @@ class PassableVehicleCard extends LitElement {
         gap: 6px;
       }
       .pill-nav-btn {
-        padding: 6px 12px;
-        border-radius: 10px;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
-        background: var(--card-background-color, rgba(128, 128, 128, 0.1));
-        color: var(--primary-text-color);
+        padding: 8px 14px;
+        min-height: 36px;
+        border-radius: var(--m3-radius-full);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface);
         font-family: inherit;
-        font-size: 12px;
+        font-size: 12.5px;
         font-weight: 700;
         cursor: pointer;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast);
+      }
+      .pill-nav-btn:hover {
+        background: color-mix(in srgb, var(--m3-surface-highest) 88%, var(--m3-on-surface));
+      }
+      .pill-nav-btn:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
       }
       .pill-nav-btn.primary {
-        background: var(--primary-color, #3b82f6);
-        border-color: var(--primary-color, #3b82f6);
-        color: var(--text-primary-color, #ffffff);
+        background: var(--m3-primary);
+        border-color: transparent;
+        color: var(--m3-on-primary);
+      }
+      .pill-nav-btn.primary:hover {
+        filter: brightness(1.06);
       }
 
       /* LOCATION & EMBEDDED MAP SECTION */
@@ -5904,26 +6127,26 @@ class PassableVehicleCard extends LitElement {
         flex: 1 1 180px;
       }
       .location-badge-icon {
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
+        width: 36px;
+        height: 36px;
+        border-radius: var(--m3-radius-md);
         display: flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-        background: rgba(128, 128, 128, 0.14);
-        color: var(--secondary-text-color);
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface-variant);
       }
       .location-badge-icon ha-icon {
         --mdc-icon-size: 18px;
       }
       .location-badge-icon.home {
-        background: rgba(34, 197, 94, 0.15);
-        color: #16a34a;
+        background: color-mix(in srgb, var(--m3-good) 16%, transparent);
+        color: var(--m3-good);
       }
       .location-badge-icon.away {
-        background: rgba(14, 165, 233, 0.16);
-        color: #0284c7;
+        background: color-mix(in srgb, var(--m3-info) 16%, transparent);
+        color: var(--m3-info);
       }
       .location-title-group {
         min-width: 0;
@@ -5940,28 +6163,28 @@ class PassableVehicleCard extends LitElement {
       .location-status-chip {
         display: inline-flex;
         align-items: center;
-        padding: 1px 7px;
-        border-radius: 999px;
+        padding: 2px 8px;
+        border-radius: var(--m3-radius-full);
         font-size: 11px;
         font-weight: 700;
         line-height: 1.3;
-        background: rgba(128, 128, 128, 0.14);
-        color: var(--secondary-text-color);
-        border: 1px solid rgba(128, 128, 128, 0.24);
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface-variant);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
       }
       .location-status-chip.home {
-        background: rgba(34, 197, 94, 0.14);
-        color: #16a34a;
-        border-color: rgba(34, 197, 94, 0.32);
+        background: color-mix(in srgb, var(--m3-good) 14%, transparent);
+        color: var(--m3-good);
+        border-color: color-mix(in srgb, var(--m3-good) 32%, transparent);
       }
       .location-status-chip.away {
-        background: rgba(14, 165, 233, 0.15);
-        color: #0284c7;
-        border-color: rgba(14, 165, 233, 0.34);
+        background: color-mix(in srgb, var(--m3-info) 15%, transparent);
+        color: var(--m3-info);
+        border-color: color-mix(in srgb, var(--m3-info) 34%, transparent);
       }
       .location-sub-text {
         font-size: 12px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -5977,18 +6200,20 @@ class PassableVehicleCard extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        padding: 5px 10px;
-        border-radius: 10px;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
-        background: var(--card-background-color, rgba(128, 128, 128, 0.1));
-        color: var(--primary-text-color);
+        padding: 6px 12px;
+        min-height: 34px;
+        border-radius: var(--m3-radius-full);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface);
         font-family: inherit;
         font-size: 12px;
         font-weight: 700;
         line-height: 1.25;
         text-decoration: none;
         cursor: pointer;
-        transition: border-color 0.15s ease, background-color 0.15s ease;
+        box-sizing: border-box;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), border-color var(--m3-effects-fast), background-color var(--m3-effects-fast);
       }
       .location-directions-btn ha-icon,
       .location-toggle-btn ha-icon {
@@ -5996,19 +6221,24 @@ class PassableVehicleCard extends LitElement {
       }
       .location-directions-btn:hover,
       .location-toggle-btn:hover {
-        border-color: var(--primary-color, #03a9f4);
+        border-color: var(--m3-primary);
+      }
+      .location-directions-btn:active,
+      .location-toggle-btn:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
       }
       .location-toggle-btn.active {
-        background: var(--primary-color, #3b82f6);
-        border-color: var(--primary-color, #3b82f6);
-        color: var(--text-primary-color, #ffffff);
+        background: var(--m3-primary);
+        border-color: transparent;
+        color: var(--m3-on-primary);
       }
       .location-map-body {
         display: flex;
         flex-direction: column;
         gap: 8px;
         padding-top: 8px;
-        border-top: 1px solid var(--divider-color, rgba(128, 128, 128, 0.16));
+        border-top: 1px solid var(--m3-outline-variant);
       }
       .location-map-toolbar {
         display: flex;
@@ -6027,62 +6257,71 @@ class PassableVehicleCard extends LitElement {
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.04em;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
       .map-trail-group {
         display: inline-flex;
         align-items: center;
-        background: var(--card-background-color, rgba(128, 128, 128, 0.12));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
-        border-radius: 9px;
-        padding: 2px;
+        background: var(--m3-surface-high);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+        border-radius: var(--m3-radius-md);
+        padding: 3px;
         gap: 2px;
       }
       .map-trail-btn {
         border: none;
         background: transparent;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         font-family: inherit;
         font-size: 11.5px;
         font-weight: 700;
-        padding: 3px 9px;
-        border-radius: 7px;
+        padding: 5px 10px;
+        border-radius: var(--m3-radius-sm);
         cursor: pointer;
-        transition: all 0.15s ease;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast);
       }
       .map-trail-btn:hover {
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
+        background: var(--m3-state-hover);
+      }
+      .map-trail-btn:active {
+        transform: scale(0.94);
       }
       .map-trail-btn.active {
-        background: var(--primary-color, #3b82f6);
-        color: var(--text-primary-color, #ffffff);
+        background: var(--m3-primary);
+        color: var(--m3-on-primary);
       }
       .location-info-btn {
-        width: 28px;
-        height: 28px;
-        border-radius: 50%;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
-        background: var(--card-background-color, rgba(128, 128, 128, 0.1));
-        color: var(--secondary-text-color);
+        width: 34px;
+        height: 34px;
+        border-radius: var(--m3-radius-full);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface-variant);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
         padding: 0;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), color var(--m3-effects-fast), border-color var(--m3-effects-fast);
       }
       .location-info-btn:hover {
-        color: var(--primary-text-color);
-        border-color: var(--primary-color, #03a9f4);
+        color: var(--m3-on-surface);
+        border-color: var(--m3-primary);
+      }
+      .location-info-btn:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.92);
       }
       .location-info-btn ha-icon {
         --mdc-icon-size: 16px;
       }
       .vehicle-map-wrap {
         width: 100%;
-        border-radius: 12px;
+        border-radius: var(--m3-radius-md);
         overflow: hidden;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
-        background: var(--card-background-color, rgba(128, 128, 128, 0.08));
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        background: var(--m3-surface-high);
       }
       .vehicle-map-host {
         display: block;
@@ -6095,11 +6334,11 @@ class PassableVehicleCard extends LitElement {
         width: 100%;
         --ha-card-border-width: 0;
         --ha-card-box-shadow: none;
-        --ha-card-border-radius: 12px;
+        --ha-card-border-radius: var(--m3-radius-md);
       }
       .vehicle-map-host[data-has-photo="true"] hui-map-card {
         --ha-marker-size: 52px;
-        --ha-marker-background: var(--ha-card-background, var(--card-background-color, #1e293b));
+        --ha-marker-background: var(--ha-dialog-surface-background, var(--m3-surface-high));
       }
       .vehicle-map-empty {
         display: flex;
@@ -6108,7 +6347,7 @@ class PassableVehicleCard extends LitElement {
         gap: 8px;
         padding: 20px 14px;
         font-size: 12.5px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         text-align: center;
       }
       .vehicle-map-empty ha-icon {
@@ -6125,25 +6364,35 @@ class PassableVehicleCard extends LitElement {
       .profile-chip {
         flex: 1;
         min-width: 100px;
+        min-height: 38px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: 6px;
-        padding: 8px 10px;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
-        border-radius: 12px;
-        background: var(--card-background-color, rgba(128, 128, 128, 0.08));
-        color: var(--primary-text-color);
+        padding: 8px 12px;
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-surface-high);
+        color: var(--m3-on-surface);
         font-family: inherit;
         font-size: 12.5px;
         font-weight: 600;
         cursor: pointer;
-        transition: all 0.2s;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), border-color var(--m3-effects-fast);
+      }
+      .profile-chip:hover:not(.active) {
+        background: var(--m3-surface-highest);
+        border-color: var(--m3-primary);
+      }
+      .profile-chip:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.96);
       }
       .profile-chip.active {
-        background: var(--primary-color, #3b82f6);
-        color: var(--text-primary-color, #ffffff);
-        border-color: var(--primary-color, #3b82f6);
+        background: var(--m3-primary);
+        color: var(--m3-on-primary);
+        border-color: transparent;
+        font-weight: 700;
       }
       .climate-steppers-grid {
         display: grid;
@@ -6158,7 +6407,7 @@ class PassableVehicleCard extends LitElement {
         font-size: 11px;
         font-weight: 800;
         letter-spacing: 0.04em;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
       .hero-stepper-pill {
         display: flex;
@@ -6169,28 +6418,40 @@ class PassableVehicleCard extends LitElement {
       .hero-step-btn {
         width: 40px;
         height: 40px;
-        border-radius: 50%;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
-        background: var(--card-background-color, rgba(128, 128, 128, 0.12));
-        color: var(--primary-text-color);
+        border-radius: var(--m3-radius-full);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface);
         font-size: 18px;
         font-weight: 700;
         cursor: pointer;
         display: flex;
         align-items: center;
         justify-content: center;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), border-color var(--m3-effects-fast);
+      }
+      .hero-step-btn:hover {
+        border-color: var(--m3-primary);
+        background: var(--m3-primary-container);
+        color: var(--m3-on-primary-container);
+      }
+      .hero-step-btn:active {
+        border-radius: var(--m3-radius-md);
+        transform: scale(0.92);
       }
       .hero-step-val {
+        font-family: var(--ha-font-family-heading, var(--font-family, inherit));
         font-size: 24px;
         font-weight: 800;
         font-variant-numeric: tabular-nums;
         min-width: 48px;
         text-align: center;
+        color: var(--m3-on-surface);
       }
       .stepper-unit {
         font-size: 12px;
         font-weight: 600;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
 
       .comfort-grid-3 {
@@ -6208,24 +6469,31 @@ class PassableVehicleCard extends LitElement {
         flex-direction: column;
         align-items: center;
         gap: 3px;
-        padding: 8px 6px;
-        border-radius: 12px;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.18));
-        background: var(--card-background-color, rgba(128, 128, 128, 0.06));
+        padding: 9px 6px;
+        border-radius: var(--m3-radius-md);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        background: var(--m3-surface-high);
         cursor: pointer;
         font-family: inherit;
-        transition: all 0.15s ease;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), border-color var(--m3-effects-fast);
+      }
+      .seat-widget:hover {
+        background: var(--m3-surface-highest);
+      }
+      .seat-widget:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.96);
       }
       .seat-widget ha-icon {
         --mdc-icon-size: 26px;
       }
       .seat-widget.heat {
-        border-color: rgba(249, 115, 22, 0.45);
-        background: rgba(249, 115, 22, 0.1);
+        border-color: color-mix(in srgb, var(--seat-heat-color) 45%, transparent);
+        background: color-mix(in srgb, var(--seat-heat-color) 14%, transparent);
       }
       .seat-widget.cool {
-        border-color: rgba(2, 132, 199, 0.45);
-        background: rgba(2, 132, 199, 0.1);
+        border-color: color-mix(in srgb, var(--seat-cool-color) 45%, transparent);
+        background: color-mix(in srgb, var(--seat-cool-color) 14%, transparent);
       }
       .seat-widget.heat ha-icon,
       .seat-widget.heat .seat-state {
@@ -6241,12 +6509,12 @@ class PassableVehicleCard extends LitElement {
       .seat-label {
         font-size: 12px;
         font-weight: 600;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
       .seat-state {
         font-size: 11px;
         font-weight: 800;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
       .dots-container {
         display: flex;
@@ -6256,8 +6524,8 @@ class PassableVehicleCard extends LitElement {
       .dot {
         width: 6px;
         height: 6px;
-        border-radius: 50%;
-        background-color: var(--disabled-text-color);
+        border-radius: var(--m3-radius-full);
+        background-color: var(--m3-on-surface-variant);
         opacity: 0.3;
       }
       .dot-spacer {
@@ -6273,15 +6541,15 @@ class PassableVehicleCard extends LitElement {
         opacity: 1;
       }
 
-      /* CHARGE TAB & SLIDERS */
+      /* CHARGE TAB & M3E SLIDERS */
       .charge-hero-card {
         flex-direction: row;
         align-items: center;
         justify-content: space-between;
       }
       .charge-hero-card.active-charging {
-        background: rgba(34, 197, 94, 0.1);
-        border-color: rgba(34, 197, 94, 0.42);
+        background: color-mix(in srgb, var(--m3-good) 12%, var(--m3-surface));
+        border-color: color-mix(in srgb, var(--m3-good) 42%, transparent);
       }
       .charge-hero-left {
         display: flex;
@@ -6292,10 +6560,12 @@ class PassableVehicleCard extends LitElement {
       .charge-hero-title {
         font-size: 14px;
         font-weight: 700;
+        color: var(--m3-on-surface);
       }
       .charge-hero-sub {
         font-size: 12px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
+        font-variant-numeric: tabular-nums;
       }
       .slider-group {
         display: flex;
@@ -6313,33 +6583,36 @@ class PassableVehicleCard extends LitElement {
         align-items: center;
         font-size: 12.5px;
         font-weight: 700;
+        color: var(--m3-on-surface);
       }
       .slider-value {
-        color: var(--primary-color);
+        color: var(--m3-primary);
         font-variant-numeric: tabular-nums;
       }
       .p-slider-wrap {
         position: relative;
-        height: 22px;
+        height: 28px;
         display: flex;
         align-items: center;
       }
       .p-slider-track {
         width: 100%;
-        height: 8px;
-        border-radius: 999px;
-        background: rgba(148, 163, 184, 0.22);
+        height: 12px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-surface-highest);
         overflow: hidden;
       }
       .p-slider-fill {
         height: 100%;
-        background: var(--primary-color, #3b82f6);
-        border-radius: 999px;
+        background: var(--m3-primary);
+        border-radius: var(--m3-radius-full);
+        transition: width 0.08s linear;
       }
       .p-range-input {
         position: absolute;
         inset: 0;
         width: 100%;
+        height: 100%;
         margin: 0;
         -webkit-appearance: none;
         appearance: none;
@@ -6349,26 +6622,41 @@ class PassableVehicleCard extends LitElement {
       .p-range-input::-webkit-slider-thumb {
         -webkit-appearance: none;
         appearance: none;
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        background: var(--primary-color, #3b82f6);
-        border: 2px solid var(--card-background-color, #fff);
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+        width: 22px;
+        height: 22px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-primary);
+        border: 3px solid var(--ha-dialog-surface-background, var(--m3-surface-high));
+        box-shadow: var(--md-sys-elevation-level2, 0 2px 6px rgba(0, 0, 0, 0.3));
+        transition: transform var(--m3-spatial-fast);
+      }
+      .p-range-input:hover::-webkit-slider-thumb {
+        transform: scale(1.1);
+      }
+      .p-range-input:active::-webkit-slider-thumb {
+        transform: scale(1.18);
       }
       .p-range-input::-moz-range-thumb {
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        background: var(--primary-color, #3b82f6);
-        border: 2px solid var(--card-background-color, #fff);
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+        width: 22px;
+        height: 22px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-primary);
+        border: 3px solid var(--ha-dialog-surface-background, var(--m3-surface-high));
+        box-shadow: var(--md-sys-elevation-level2, 0 2px 6px rgba(0, 0, 0, 0.3));
+        transition: transform var(--m3-spatial-fast);
+      }
+      .p-range-input:hover::-moz-range-thumb {
+        transform: scale(1.1);
+      }
+      .p-range-input:active::-moz-range-thumb {
+        transform: scale(1.18);
       }
       .slider-ticks {
         display: flex;
         justify-content: space-between;
         font-size: 11px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
+        font-variant-numeric: tabular-nums;
       }
       .current-selector {
         display: flex;
@@ -6390,27 +6678,36 @@ class PassableVehicleCard extends LitElement {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 7px 10px;
-        border-radius: 10px;
-        background: var(--card-background-color, rgba(128, 128, 128, 0.06));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.16));
+        padding: 8px 11px;
+        border-radius: var(--m3-radius-md);
+        background: var(--m3-surface-high);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
         font-size: 12.5px;
         cursor: pointer;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), border-color var(--m3-effects-fast);
+      }
+      .closure-item:hover {
+        border-color: var(--m3-primary);
+      }
+      .closure-item:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.97);
       }
       .closure-item.open {
-        border-color: rgba(239, 68, 68, 0.45);
-        background: rgba(239, 68, 68, 0.1);
+        border-color: color-mix(in srgb, var(--m3-danger) 45%, transparent);
+        background: color-mix(in srgb, var(--m3-danger) 14%, transparent);
       }
       .closure-name {
         font-weight: 600;
+        color: var(--m3-on-surface);
       }
       .closure-state.closed {
         font-weight: 700;
-        color: #16a34a;
+        color: var(--m3-good);
       }
       .closure-state.open {
         font-weight: 700;
-        color: #ef4444;
+        color: var(--m3-danger);
       }
       .diag-list {
         display: flex;
@@ -6420,47 +6717,61 @@ class PassableVehicleCard extends LitElement {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 7px 2px;
-        border-bottom: 1px solid var(--divider-color, rgba(128, 128, 128, 0.14));
+        padding: 8px 4px;
+        border-bottom: 1px solid var(--m3-outline-variant);
         font-size: 12.5px;
         cursor: pointer;
+        border-radius: var(--m3-radius-sm);
+        transition: background var(--m3-effects-fast);
+      }
+      .diag-row:hover {
+        background: var(--m3-state-hover);
       }
       .diag-row:last-child {
         border-bottom: none;
       }
       .diag-label {
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
         font-weight: 500;
       }
       .diag-val {
         font-weight: 700;
         font-variant-numeric: tabular-nums;
+        color: var(--m3-on-surface);
       }
-      .diag-val.tone-good { color: #16a34a; }
-      .diag-val.tone-warn { color: #d97706; }
-      .diag-val.tone-danger { color: #ef4444; }
-      .diag-val.tone-info { color: #0284c7; }
+      .diag-val.tone-good { color: var(--m3-good); }
+      .diag-val.tone-warn { color: var(--m3-warn); }
+      .diag-val.tone-danger { color: var(--m3-danger); }
+      .diag-val.tone-info { color: var(--m3-info); }
       .empty-hint {
         font-size: 12.5px;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
       .refresh-full-btn {
         display: flex;
         align-items: center;
         justify-content: center;
         gap: 6px;
-        padding: 10px 14px;
-        border-radius: 12px;
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
-        background: var(--card-background-color, rgba(128, 128, 128, 0.08));
-        color: var(--primary-text-color);
+        min-height: 40px;
+        padding: 10px 16px;
+        border-radius: var(--m3-radius-full);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface);
         font-family: inherit;
         font-size: 12.5px;
         font-weight: 700;
         cursor: pointer;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), border-color var(--m3-effects-fast), background var(--m3-effects-fast);
       }
       .refresh-full-btn:hover {
-        border-color: var(--primary-color, #3b82f6);
+        border-color: var(--m3-primary);
+        background: var(--m3-primary-container);
+        color: var(--m3-on-primary-container);
+      }
+      .refresh-full-btn:active {
+        border-radius: var(--m3-radius-md);
+        transform: scale(0.97);
       }
 
       /* ACTION BUTTONS */
@@ -6470,35 +6781,50 @@ class PassableVehicleCard extends LitElement {
       }
       .action-btn {
         border: none;
-        padding: 10px 12px;
-        border-radius: 12px;
+        min-height: 42px;
+        padding: 10px 14px;
+        border-radius: var(--m3-radius-full);
         font-family: inherit;
         font-weight: 700;
-        font-size: 12.5px;
+        font-size: 13px;
         cursor: pointer;
         display: flex;
         align-items: center;
         justify-content: center;
         gap: 6px;
         flex: 1;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), filter var(--m3-effects-fast);
       }
       .action-btn ha-icon {
         --mdc-icon-size: 16px;
       }
+      .action-btn:active {
+        border-radius: var(--m3-radius-md);
+        transform: scale(0.97);
+      }
       .action-btn.start {
-        background: var(--primary-color, #3b82f6);
-        color: var(--text-primary-color, #ffffff);
+        background: var(--m3-primary);
+        color: var(--m3-on-primary);
+      }
+      .action-btn.start:hover {
+        filter: brightness(1.06);
       }
       .action-btn.stop {
-        background: rgba(239, 68, 68, 0.14);
-        color: #ef4444;
-        border: 1px solid rgba(239, 68, 68, 0.35);
+        background: var(--m3-error-container);
+        color: var(--m3-on-error-container);
+        border: 1px solid color-mix(in srgb, var(--m3-danger) 35%, transparent);
+      }
+      .action-btn.stop:hover {
+        background: color-mix(in srgb, var(--m3-danger) 24%, transparent);
       }
       .action-btn.save {
         flex: 0 0 46px;
-        background: var(--card-background-color, rgba(128, 128, 128, 0.12));
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.22));
-        color: var(--primary-text-color);
+        background: var(--m3-surface-highest);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        color: var(--m3-on-surface);
+      }
+      .action-btn.save:hover {
+        border-color: var(--m3-primary);
       }
 
       @media (max-width: 768px) {
@@ -6510,23 +6836,24 @@ class PassableVehicleCard extends LitElement {
         .popup-content {
           width: 100%;
           max-width: 100%;
-          border-radius: var(--ha-dialog-border-radius, 24px) var(--ha-dialog-border-radius, 24px) 0 0;
+          border-radius: var(--ha-dialog-border-radius, 28px) var(--ha-dialog-border-radius, 28px) 0 0;
           border-bottom: none;
           border-left: none;
           border-right: none;
           padding-bottom: max(24px, env(safe-area-inset-bottom, 24px));
-          animation: ha-popup-sheet-in 280ms cubic-bezier(0.2, 0, 0, 1) forwards;
+          animation: ha-popup-sheet-in var(--m3-spatial-default) forwards;
         }
         .popup-content.closing {
-          animation: ha-popup-sheet-out 180ms cubic-bezier(0.2, 0, 0, 1) forwards;
+          animation: ha-popup-sheet-out var(--m3-effects-fast) forwards;
         }
         .drag-handle {
           display: block;
-          width: 36px;
-          height: 5px;
-          background-color: var(--secondary-text-color, #888);
-          border-radius: 3px;
-          margin: -4px auto 4px auto;
+          width: 32px;
+          height: 4px;
+          background-color: var(--ha-bottom-sheet-handle-color, var(--m3-on-surface-variant));
+          opacity: 0.4;
+          border-radius: var(--m3-radius-full);
+          margin: -4px auto 12px auto;
           flex-shrink: 0;
           touch-action: none;
           cursor: grab;
@@ -6534,13 +6861,12 @@ class PassableVehicleCard extends LitElement {
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .popup-overlay,
-        .popup-content,
-        .spin-icon,
-        .pulse-icon,
-        .tile-hairline-fill.charging-shimmer::after {
-          animation: none !important;
-          transition: none !important;
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
         }
       }
     `;
@@ -7478,11 +7804,44 @@ class PassableVehicleCardEditor extends LitElement {
 
   static get styles() {
     return css`
+      :host {
+        font-family: var(--ha-font-family-body, var(--font-family, inherit));
+        --m3-surface-low: var(--md-sys-color-surface-container-low, var(--card-background-color, #fff));
+        --m3-surface: var(--md-sys-color-surface-container, rgba(128, 128, 128, 0.08));
+        --m3-surface-high: var(--md-sys-color-surface-container-high, rgba(128, 128, 128, 0.12));
+        --m3-surface-highest: var(--md-sys-color-surface-container-highest, rgba(128, 128, 128, 0.16));
+        --m3-on-surface: var(--md-sys-color-on-surface, var(--primary-text-color));
+        --m3-on-surface-variant: var(--md-sys-color-on-surface-variant, var(--secondary-text-color));
+        --m3-outline-variant: var(--md-sys-color-outline-variant, var(--divider-color, rgba(128, 128, 128, 0.22)));
+        --m3-primary: var(--md-sys-color-primary, var(--primary-color, #03a9f4));
+        --m3-on-primary: var(--md-sys-color-on-primary, var(--text-primary-color, #fff));
+        --m3-primary-container: var(--md-sys-color-primary-container, color-mix(in srgb, var(--m3-primary) 18%, transparent));
+        --m3-on-primary-container: var(--md-sys-color-on-primary-container, var(--m3-primary));
+        --m3-error: var(--md-sys-color-error, var(--error-color, #dc2626));
+        --m3-error-container: var(--md-sys-color-error-container, color-mix(in srgb, var(--m3-error) 18%, transparent));
+        --m3-on-error-container: var(--md-sys-color-on-error-container, var(--m3-error));
+        --m3-radius-lg: var(--md-sys-shape-corner-large, 16px);
+        --m3-radius-md: var(--md-sys-shape-corner-medium, 12px);
+        --m3-radius-sm: var(--md-sys-shape-corner-small, 8px);
+        --m3-radius-full: var(--md-sys-shape-corner-full, 9999px);
+        --m3-spatial-fast: var(--md-sys-motion-expressive-spatial-fast, 350ms cubic-bezier(0.42, 1.67, 0.21, 0.90));
+        --m3-effects-fast: var(--md-sys-motion-expressive-effects-fast, 150ms cubic-bezier(0.31, 0.94, 0.34, 1.00));
+        --m3-focus-ring: var(--wa-focus-ring, 3px solid var(--md-sys-color-secondary, var(--m3-primary)));
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      summary:focus-visible,
+      .image-dropzone:focus-visible {
+        outline: var(--m3-focus-ring);
+        outline-offset: 2px;
+      }
       .card-config {
         display: flex;
         flex-direction: column;
         gap: 12px;
         padding: 12px;
+        color: var(--m3-on-surface);
       }
       .option-row {
         display: flex;
@@ -7504,19 +7863,20 @@ class PassableVehicleCardEditor extends LitElement {
       .label {
         font-weight: 600;
         font-size: 0.9em;
-        color: var(--primary-text-color);
+        color: var(--m3-on-surface);
       }
       .help-text {
         font-size: 0.75em;
-        color: var(--secondary-text-color);
+        color: var(--m3-on-surface-variant);
       }
       .input-text,
       .input-select {
-        padding: 8px 12px;
-        border: 1px solid var(--divider-color, #ccc);
-        border-radius: 6px;
-        background: var(--card-background-color, #fff);
-        color: var(--primary-text-color, #000);
+        padding: 9px 12px;
+        border: 1px solid var(--m3-outline-variant);
+        border-radius: var(--m3-radius-sm);
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface);
+        font-family: inherit;
         font-size: 0.9em;
         width: 100%;
         box-sizing: border-box;
@@ -7526,13 +7886,13 @@ class PassableVehicleCardEditor extends LitElement {
         display: block;
       }
       .image-dropzone {
-        border: 2px dashed var(--divider-color, #ccc);
-        border-radius: 8px;
+        border: 2px dashed var(--m3-outline-variant);
+        border-radius: var(--m3-radius-lg);
         padding: 16px;
         text-align: center;
-        background: var(--card-background-color, #fafafa);
+        background: var(--m3-surface);
         cursor: pointer;
-        transition: all 0.2s ease-in-out;
+        transition: border-color var(--m3-effects-fast), background var(--m3-effects-fast), box-shadow var(--m3-effects-fast);
         position: relative;
         min-height: 110px;
         display: flex;
@@ -7542,14 +7902,14 @@ class PassableVehicleCardEditor extends LitElement {
         box-sizing: border-box;
       }
       .image-dropzone:hover {
-        border-color: var(--primary-color, #2196f3);
-        background: rgba(33, 150, 243, 0.04);
+        border-color: var(--m3-primary);
+        background: var(--m3-primary-container);
       }
       .image-dropzone.dragging {
-        border-color: var(--primary-color, #2196f3);
+        border-color: var(--m3-primary);
         border-style: solid;
-        background: rgba(33, 150, 243, 0.12);
-        box-shadow: 0 0 10px rgba(33, 150, 243, 0.2);
+        background: var(--m3-primary-container);
+        box-shadow: 0 0 12px color-mix(in srgb, var(--m3-primary) 22%, transparent);
       }
       .image-dropzone.has-image {
         cursor: default;
@@ -7566,25 +7926,25 @@ class PassableVehicleCardEditor extends LitElement {
       }
       .upload-icon {
         --mdc-icon-size: 36px;
-        color: var(--primary-color, #2196f3);
+        color: var(--m3-primary);
       }
       .dropzone-title {
         font-weight: 600;
         font-size: 0.9em;
-        color: var(--primary-text-color, #333);
+        color: var(--m3-on-surface);
       }
       .dropzone-hint {
         font-size: 0.78em;
-        color: var(--secondary-text-color, #666);
+        color: var(--m3-on-surface-variant);
       }
       .browse-link {
-        color: var(--primary-color, #2196f3);
+        color: var(--m3-primary);
         text-decoration: underline;
         font-weight: 600;
       }
       .dropzone-formats {
         font-size: 0.7em;
-        color: var(--secondary-text-color, #888);
+        color: var(--m3-on-surface-variant);
       }
       .dropzone-preview-content {
         display: flex;
@@ -7599,8 +7959,8 @@ class PassableVehicleCardEditor extends LitElement {
         display: flex;
         align-items: center;
         justify-content: center;
-        background: var(--secondary-background-color, rgba(0, 0, 0, 0.03));
-        border-radius: 6px;
+        background: var(--m3-surface-high);
+        border-radius: var(--m3-radius-md);
         padding: 8px;
         box-sizing: border-box;
       }
@@ -7618,31 +7978,37 @@ class PassableVehicleCardEditor extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        background: var(--secondary-background-color, #eee);
-        color: var(--primary-text-color, #333);
-        border: 1px solid var(--divider-color, #ccc);
-        border-radius: 6px;
-        padding: 6px 12px;
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface);
+        border: 1px solid var(--m3-outline-variant);
+        border-radius: var(--m3-radius-full);
+        padding: 7px 14px;
+        font-family: inherit;
         font-size: 0.8em;
-        font-weight: 500;
+        font-weight: 600;
         cursor: pointer;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), border-color var(--m3-effects-fast);
       }
       .btn-preview-action:hover {
-        background: var(--primary-color, #2196f3);
-        color: #fff;
-        border-color: var(--primary-color, #2196f3);
+        background: var(--m3-primary);
+        color: var(--m3-on-primary);
+        border-color: transparent;
+      }
+      .btn-preview-action:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
       }
       .btn-preview-action.delete:hover {
-        background: var(--error-color, #f44336);
-        color: #fff;
-        border-color: var(--error-color, #f44336);
+        background: var(--m3-error);
+        color: var(--m3-on-primary);
+        border-color: transparent;
       }
       .btn-preview-action ha-icon {
         --mdc-icon-size: 16px;
       }
       .dropzone-subhint {
         font-size: 0.72em;
-        color: var(--secondary-text-color, #777);
+        color: var(--m3-on-surface-variant);
       }
       .dropzone-status {
         display: flex;
@@ -7654,9 +8020,9 @@ class PassableVehicleCardEditor extends LitElement {
       .spinner {
         width: 28px;
         height: 28px;
-        border: 3px solid rgba(33, 150, 243, 0.2);
-        border-top-color: var(--primary-color, #2196f3);
-        border-radius: 50%;
+        border: 3px solid color-mix(in srgb, var(--m3-primary) 22%, transparent);
+        border-top-color: var(--m3-primary);
+        border-radius: var(--m3-radius-full);
         animation: dropzone-spin 0.8s linear infinite;
       }
       @keyframes dropzone-spin {
@@ -7667,7 +8033,7 @@ class PassableVehicleCardEditor extends LitElement {
         align-items: center;
         gap: 6px;
         margin-top: 6px;
-        color: var(--error-color, #f44336);
+        color: var(--m3-error);
         font-size: 0.8em;
         font-weight: 500;
       }
@@ -7679,7 +8045,7 @@ class PassableVehicleCardEditor extends LitElement {
       }
       .manual-url-accordion summary {
         font-size: 0.75em;
-        color: var(--secondary-text-color, #666);
+        color: var(--m3-on-surface-variant);
         cursor: pointer;
         outline: none;
       }
@@ -7688,10 +8054,11 @@ class PassableVehicleCardEditor extends LitElement {
       }
       .profiles-section {
         margin-top: 4px;
-        border: 1px solid var(--divider-color, #ccc);
-        border-radius: 8px;
-        padding: 12px;
-        background: var(--secondary-background-color, #fafafa);
+        border: 1px solid var(--m3-outline-variant);
+        border-radius: var(--m3-radius-lg);
+        padding: 14px;
+        background: var(--m3-surface);
+        color: var(--m3-on-surface);
       }
       .section-header-row {
         display: flex;
@@ -7701,22 +8068,31 @@ class PassableVehicleCardEditor extends LitElement {
         margin-bottom: 6px;
       }
       .btn-add {
-        background: var(--primary-color, #2196f3);
-        color: white;
+        background: var(--m3-primary);
+        color: var(--m3-on-primary);
         border: none;
-        border-radius: 6px;
-        padding: 6px 12px;
+        border-radius: var(--m3-radius-full);
+        padding: 7px 14px;
+        font-family: inherit;
         font-size: 0.8em;
         font-weight: 600;
         cursor: pointer;
         flex-shrink: 0;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), filter var(--m3-effects-fast);
+      }
+      .btn-add:hover {
+        filter: brightness(1.06);
+      }
+      .btn-add:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.95);
       }
       .profile-card {
-        border: 1px solid var(--divider-color, #e0e0e0);
-        border-radius: 8px;
-        padding: 10px;
+        border: 1px solid var(--m3-outline-variant);
+        border-radius: var(--m3-radius-md);
+        padding: 12px;
         margin-top: 10px;
-        background: var(--card-background-color, #fff);
+        background: var(--m3-surface-high);
       }
       .profile-card-top {
         display: flex;
@@ -7730,16 +8106,22 @@ class PassableVehicleCardEditor extends LitElement {
         flex: 1;
       }
       .btn-delete {
-        background: transparent;
-        color: var(--error-color, #f44336);
-        border: 1px solid var(--error-color, #f44336);
-        border-radius: 6px;
-        padding: 6px 8px;
+        background: var(--m3-error-container);
+        color: var(--m3-on-error-container);
+        border: 1px solid color-mix(in srgb, var(--m3-error) 35%, transparent);
+        border-radius: var(--m3-radius-full);
+        padding: 6px 10px;
         cursor: pointer;
         height: 38px;
+        min-width: 38px;
         display: flex;
         align-items: center;
         justify-content: center;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast);
+      }
+      .btn-delete:active {
+        border-radius: var(--m3-radius-sm);
+        transform: scale(0.93);
       }
       .profile-settings-grid,
       .profile-seats-grid {
@@ -7756,18 +8138,19 @@ class PassableVehicleCardEditor extends LitElement {
       .sub-label {
         font-size: 0.75em;
         font-weight: 500;
-        color: var(--secondary-text-color, #666);
+        color: var(--m3-on-surface-variant);
       }
       .advanced-section {
         margin-top: 4px;
-        border: 1px solid var(--divider-color, #ccc);
-        border-radius: 6px;
-        padding: 8px 12px;
+        border: 1px solid var(--m3-outline-variant);
+        border-radius: var(--m3-radius-md);
+        padding: 10px 14px;
+        background: var(--m3-surface);
       }
       .advanced-section summary {
         font-weight: 600;
         cursor: pointer;
-        color: var(--primary-color);
+        color: var(--m3-primary);
       }
       .details-content {
         display: flex;
@@ -7780,9 +8163,18 @@ class PassableVehicleCardEditor extends LitElement {
         font-size: 0.85em;
         text-transform: uppercase;
         letter-spacing: 0.5px;
-        color: var(--secondary-text-color);
-        border-bottom: 1px solid var(--divider-color);
-        padding-bottom: 2px;
+        color: var(--m3-on-surface-variant);
+        border-bottom: 1px solid var(--m3-outline-variant);
+        padding-bottom: 4px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
       }
     `;
   }

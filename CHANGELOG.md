@@ -5,6 +5,16 @@ All notable changes to **Passable Vehicle Card** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-01
+
+### Changed
+- **Material 3 Expressive (M3E) Design Overhaul**:
+  - Added full `--m3-*` Material 3 Expressive surface, accent, shape, spring motion, state-layer, and focus-ring token system in `:host` with Home Assistant theme fallbacks.
+  - Upgraded `ha-card`, summary strip, vehicle zone cards, KPI cards, and section cards to M3 surface container hierarchy (`--m3-surface-low` / `--m3-surface` / `--m3-surface-high` / `--m3-surface-highest`) and harmonized semantic vehicle/charge/climate/driving colors via `color-mix()`.
+  - Moved the modal `.close-button` (`40×40px` circle) to the leading left side of `.popup-header`, unified the dialog/sheet surface (`--m3-surface-high`, `28px` radius, `--md-sys-elevation-level3`, no border), scrim tokens, and `32×4px` mobile drag handle.
+  - Added expressive `:active` corner-radius morphing (`9999px` → `8px`/`12px`) with spring physics across buttons, pills, chips, tabs, steppers, and seat controls, upgraded `28px` circle buttons to `34px`, and thickened charge limit sliders (`12px` track, `22px` expressive thumb).
+  - Added `getGridOptions()` for Home Assistant Sections dashboard layout support, `:focus-visible` focus rings, `@media (prefers-reduced-motion: reduce)` across all animations/transitions, and M3 token styling in the Visual Editor.
+
 ## [2.1.4] - 2026-11-22
 
 ### Fixed
