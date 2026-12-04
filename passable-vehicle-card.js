@@ -9,7 +9,7 @@
  * 24h battery sparkline, direct climate/EVSE controls, interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.3.1";
+const CARD_VERSION = "2.4.0";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -216,6 +216,7 @@ class PassableVehicleCard extends LitElement {
     return {
       title: "My Vehicle",
       display_mode: "summary",
+      detail_mode: "expand",
       layout: "hero",
       show_header: false,
       show_summary_strip: true,
@@ -230,6 +231,7 @@ class PassableVehicleCard extends LitElement {
       throw new Error("Invalid configuration");
     }
     const displayMode = config.display_mode === "full" ? "full" : "summary";
+    const detailMode = String(config.detail_mode || "expand").toLowerCase() === "popup" ? "popup" : "expand";
     const defaultShowHeader = displayMode === "full";
     const prevConfig = this.config;
     this.config = {
@@ -260,7 +262,11 @@ class PassableVehicleCard extends LitElement {
       sparkline_hours: Number(config.sparkline_hours) || 24,
       auto_expand_map_away: config.auto_expand_map_away !== false,
       ...config,
+      detail_mode: detailMode,
     };
+    if (detailMode === "popup") {
+      this._expandedTelemetryKeys = {};
+    }
 
     try {
       const savedView = sessionStorage.getItem(this._getStorageKey("pvc_view"));
@@ -2224,6 +2230,17 @@ class PassableVehicleCard extends LitElement {
   }
 
   _toggleTelemetryTray(vehKey, ev = null) {
+    if (this.config?.detail_mode === "popup" && this.config?.display_mode !== "full") {
+      if (ev) {
+        ev.stopPropagation();
+        ev.preventDefault();
+      }
+      const vehicles = this._getVehicles();
+      const idx = vehicles.findIndex((v) => v.key === vehKey);
+      const vehIdx = idx >= 0 ? idx : 0;
+      this._openModal(vehIdx, "overview", ev);
+      return;
+    }
     if (ev) {
       ev.stopPropagation();
       ev.preventDefault();
@@ -2805,7 +2822,8 @@ class PassableVehicleCard extends LitElement {
     const layout = this.config?.layout === "rings" ? "rings" : "hero";
     const thumbUrl = vehCfg.summary_image || vehCfg.image || "";
     const batColor = this._getBatteryColor(snap.batteryLevel);
-    const isTrayExpanded = Boolean(this._expandedTelemetryKeys?.[vehCfg.key]);
+    const isPopupDetail = this.config?.detail_mode === "popup";
+    const isTrayExpanded = !isPopupDetail && Boolean(this._expandedTelemetryKeys?.[vehCfg.key]);
 
     const chips = [];
     if (snap.isEngineOn) {
@@ -2949,11 +2967,11 @@ class PassableVehicleCard extends LitElement {
                         type="button"
                         class="vehicle-inline-tray-btn ${isTrayExpanded ? "open" : ""}"
                         @click=${(e) => this._toggleTelemetryTray(vehCfg.key, e)}
-                        title="Tap to ${isTrayExpanded ? "hide" : "show"} vehicle telemetry"
+                        title="Tap to ${isPopupDetail ? "open popup for" : (isTrayExpanded ? "hide" : "show")} vehicle telemetry"
                       >
                         <span>${trayPillLabel}</span>
                         <ha-icon
-                          icon="${isTrayExpanded ? "mdi:chevron-up" : "mdi:chevron-down"}"
+                          icon="${isPopupDetail ? "mdi:chevron-right" : (isTrayExpanded ? "mdi:chevron-up" : "mdi:chevron-down")}"
                         ></ha-icon>
                       </button>
                     `
@@ -7512,6 +7530,18 @@ class PassableVehicleCardEditor extends LitElement {
             >
               <option value="hero">Hero + Hairline Bar</option>
               <option value="rings">Dual Rings (Battery + Range)</option>
+            </select>
+          </div>
+          <div class="sub-col">
+            <label class="label">Item Click Behavior</label>
+            <select
+              class="input-select"
+              .value=${c.detail_mode === "popup" ? "popup" : "expand"}
+              .configValue=${"detail_mode"}
+              @change=${this._valueChanged}
+            >
+              <option value="expand">Expand Inline (Best for Phones)</option>
+              <option value="popup">Open Popup (Best for Wall Dashboards)</option>
             </select>
           </div>
         </div>
