@@ -9,7 +9,7 @@
  * 24h battery sparkline, direct climate/EVSE controls, interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.5.0";
+const CARD_VERSION = "2.5.1";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -1153,14 +1153,14 @@ class PassableVehicleCard extends LitElement {
       stateTone = "charging";
       statusLabel =
         chargePowerKw > 0.05
-          ? `Charging Â· ${chargePowerKw.toFixed(1)} kW`
+          ? `Charging · ${chargePowerKw.toFixed(1)} kW`
           : "Charging";
     } else if (isEngineOn) {
       stateTone = "driving";
       statusLabel = "Engine On";
     } else if (isClimateOn) {
       stateTone = "climate";
-      statusLabel = `Climate ${climateTemp}Â°F`;
+      statusLabel = `Climate ${climateTemp}°F`;
     } else if (openClosures.length > 0) {
       stateTone = "alert";
       statusLabel =
@@ -2736,7 +2736,7 @@ class PassableVehicleCard extends LitElement {
           <span class="summary-status-label">${leftLabel}</span>
           ${primary.locationLabel
             ? html`
-                <span class="summary-sep">â€¢</span>
+                <span class="summary-sep">•</span>
                 <button
                   type="button"
                   class="summary-meta-pill clickable ${primary.isAway ? "away" : "home"}"
@@ -2761,7 +2761,7 @@ class PassableVehicleCard extends LitElement {
                   type="button"
                   class="strip-circle-btn ${primary.isLocked ? "locked" : "unlocked"}"
                   @click=${(e) => this._toggleLock(primary.entities.lock, e)}
-                  title="${primary.isLocked ? "Locked â€” tap to unlock" : "Unlocked â€” tap to lock"}"
+                  title="${primary.isLocked ? "Locked — tap to unlock" : "Unlocked — tap to lock"}"
                 >
                   <ha-icon
                     icon="${primary.isLocked ? "mdi:lock" : "mdi:lock-open-variant"}"
@@ -2854,7 +2854,7 @@ class PassableVehicleCard extends LitElement {
       chips.push({ severity: 1, cls: "success", icon: "mdi:lightning-bolt", label: kwLabel, shortLabel: kwLabel });
     }
     if (snap.isClimateOn) {
-      const climLabel = `${snap.climateTemp}Â°F`;
+      const climLabel = `${snap.climateTemp}°F`;
       chips.push({ severity: 1, cls: "info", icon: "mdi:fan", label: climLabel, shortLabel: climLabel });
     }
     if (this._getVehicles().length > 1 && snap.locationLabel) {
@@ -2897,7 +2897,7 @@ class PassableVehicleCard extends LitElement {
     const badgeCls = badgeTop
       ? (badgeTop.cls.includes("danger") ? "danger" : (badgeTop.cls.includes("warning") ? "warning" : (badgeTop.cls.includes("info") ? "info" : "neutral")))
       : "neutral";
-    const badgeTitle = chips.map((ch) => ch.label).join(" â€¢ ");
+    const badgeTitle = chips.map((ch) => ch.label).join(" • ");
     const badgeText = badgeTarget.length > 1 ? String(badgeTarget.length) : "!";
 
     let subText = snap.closures.length > 0 ? "All Closed" : "Standby";
@@ -2907,13 +2907,13 @@ class PassableVehicleCard extends LitElement {
           ? `${snap.chargeEta} left${snap.acLimit ? ` to ${Math.round(snap.acLimit)}%` : ""}`
           : "Charging active";
     } else if (snap.isEngineOn) {
-      subText = snap.locationLabel ? `Active Â· ${snap.locationLabel}` : "Vehicle active";
+      subText = snap.locationLabel ? `Active · ${snap.locationLabel}` : "Vehicle active";
     } else if (snap.isClimateOn) {
-      subText = `Cabin preconditioning${snap.locationLabel ? ` Â· ${snap.locationLabel}` : ""}`;
+      subText = `Cabin preconditioning${snap.locationLabel ? ` · ${snap.locationLabel}` : ""}`;
     } else if (snap.isPlugged) {
-      subText = `Plugged${snap.acLimit ? ` Â· Limit ${Math.round(snap.acLimit)}%` : ""}`;
+      subText = `Plugged${snap.acLimit ? ` · Limit ${Math.round(snap.acLimit)}%` : ""}`;
     } else if (snap.locationLabel) {
-      subText = `${subText} Â· ${snap.locationLabel}`;
+      subText = `${subText} · ${snap.locationLabel}`;
     }
 
     const hasQuickTrayData =
@@ -3008,7 +3008,7 @@ class PassableVehicleCard extends LitElement {
 
                 ${layout === "hero" && hasQuickTrayData
                   ? html`
-                      <span class="summary-sep">â€¢</span>
+                      <span class="summary-sep">•</span>
                       <button
                         type="button"
                         class="vehicle-inline-tray-btn ${isTrayExpanded ? "open" : ""}"
@@ -3055,11 +3055,11 @@ class PassableVehicleCard extends LitElement {
                     <span class="vehicle-range-val">${snap.rangeVal} ${snap.rangeUnit}</span>
                     ${snap.isPlugged
                       ? html`
-                          <span class="summary-sep">â€¢</span>
+                          <span class="summary-sep">•</span>
                           <span
                             class="vehicle-plug-inline ${snap.isCharging ? "charging" : "plugged"}"
                           >
-                            ${snap.isCharging ? "âš¡" : "Plug"}
+                            ${snap.isCharging ? "⚡" : "Plug"}
                           </span>
                         `
                       : ""}
@@ -3197,7 +3197,7 @@ class PassableVehicleCard extends LitElement {
               style="--mdc-icon-size:13px;"
             ></ha-icon>
             <span>
-              ${primary.isClimateOn ? `Climate ${primary.climateTemp}Â°` : "Climate"}
+              ${primary.isClimateOn ? `Climate ${primary.climateTemp}°` : "Climate"}
             </span>
           </button>
           <button
@@ -3224,7 +3224,7 @@ class PassableVehicleCard extends LitElement {
           class="footer-command-link"
           @click=${(e) => this._openModal(0, "overview", e)}
         >
-          Command Center â†’
+          Command Center →
         </button>
       </div>
     `;
@@ -3394,7 +3394,7 @@ class PassableVehicleCard extends LitElement {
                   style="color: ${tempColor}; border-color: ${tempColor};"
                 >
                   <ha-icon icon="mdi:thermometer"></ha-icon>
-                  <span>${snap.climateTemp}Â°F</span>
+                  <span>${snap.climateTemp}°F</span>
                 </div>
               `
             : ""}
@@ -3501,7 +3501,7 @@ class PassableVehicleCard extends LitElement {
             <div class="passable-section-title">Quick Actions</div>
             <div class="quick-actions-sub">
               Updated ${snap.relativeTime}
-              ${snap.locationLabel ? ` â€¢ ${snap.locationLabel}` : ""}
+              ${snap.locationLabel ? ` • ${snap.locationLabel}` : ""}
             </div>
           </div>
           <div class="quick-actions-btns">
@@ -3551,7 +3551,7 @@ class PassableVehicleCard extends LitElement {
       snap.locationUpdatedRel && snap.locationUpdatedRel !== "Never"
         ? `Updated ${snap.locationUpdatedRel}`
         : `Updated ${snap.relativeTime}`;
-    const subText = coordsText ? `${updatedText} Â· ${coordsText}` : updatedText;
+    const subText = coordsText ? `${updatedText} · ${coordsText}` : updatedText;
 
     return html`
       <div
@@ -3697,7 +3697,7 @@ class PassableVehicleCard extends LitElement {
           <div class="passable-section-header">
             <span class="passable-section-title">Driver Presets</span>
             <span class="zone-inline-chip ${snap.isClimateOn ? "info" : "neutral"}">
-              ${snap.isClimateOn ? `Active Â· ${snap.climateTemp}Â°F` : "Climate Off"}
+              ${snap.isClimateOn ? `Active · ${snap.climateTemp}°F` : "Climate Off"}
             </span>
           </div>
           <div class="profile-selector">
@@ -3710,7 +3710,7 @@ class PassableVehicleCard extends LitElement {
                 >
                   <ha-ripple></ha-ripple>
                   <ha-icon icon="${p.icon || "mdi:account"}"></ha-icon>
-                  <span>${p.name} (${p.temp ?? 72}Â°)</span>
+                  <span>${p.name} (${p.temp ?? 72}°)</span>
                 </button>
               `
             )}
@@ -3727,10 +3727,10 @@ class PassableVehicleCard extends LitElement {
                 @click=${() => this._stepStagedTemp(vehCfg, -1)}
               >
                 <ha-ripple></ha-ripple>
-                âˆ’
+                −
               </button>
               <span class="hero-step-val" style="color:${tColor};">
-                ${Math.round(st.temp)}Â°
+                ${Math.round(st.temp)}°
               </span>
               <button
                 type="button"
@@ -3752,7 +3752,7 @@ class PassableVehicleCard extends LitElement {
                 @click=${() => this._stepStagedDuration(vehCfg, -5)}
               >
                 <ha-ripple></ha-ripple>
-                âˆ’
+                −
               </button>
               <span class="hero-step-val" style="color:var(--primary-color);">
                 ${Math.round(st.duration)}<span class="stepper-unit">m</span>
@@ -3945,13 +3945,13 @@ class PassableVehicleCard extends LitElement {
                   : snap.isCharging
                   ? `Charging${snap.chargePowerKw > 0.05 ? ` at ${snap.chargePowerKw.toFixed(1)} kW` : ""}`
                   : snap.isPlugged
-                  ? "Plugged In Â· Standby"
+                  ? "Plugged In · Standby"
                   : "Unplugged"}
               </div>
               <div class="charge-hero-sub">
                 ${snap.isCharging && snap.chargeEta !== "--"
                   ? `${snap.chargeEta} remaining${snap.acLimit ? ` to ${Math.round(snap.acLimit)}%` : ""}`
-                  : `${isIce ? "Fuel" : "Battery"} ${snap.batteryLevel}% (${snap.rangeVal} ${snap.rangeUnit})${snap.acLimit !== null ? ` â€¢ AC Limit ${Math.round(snap.acLimit)}%` : ""}`}
+                  : `${isIce ? "Fuel" : "Battery"} ${snap.batteryLevel}% (${snap.rangeVal} ${snap.rangeUnit})${snap.acLimit !== null ? ` • AC Limit ${Math.round(snap.acLimit)}%` : ""}`}
               </div>
             </div>
           </div>
@@ -4172,7 +4172,7 @@ class PassableVehicleCard extends LitElement {
       <div class="slider-control">
         <div class="slider-header">
           <span class="slider-label">Current Limit</span>
-          <span class="zone-inline-chip info">${currentVal}${unit} Â· ~${kw} kW</span>
+          <span class="zone-inline-chip info">${currentVal}${unit} · ~${kw} kW</span>
         </div>
         <div class="p-slider-wrap">
           <div class="p-slider-track">
@@ -4447,10 +4447,10 @@ class PassableVehicleCard extends LitElement {
               <div class="popup-title-stack">
                 <h3>${vehCfg.title} Command Center</h3>
                 <div class="popup-header-sub">
-                  ${snap.batteryLevel}% â€¢ ${snap.rangeVal} ${snap.rangeUnit}
-                  ${snap.locationLabel ? ` â€¢ ${snap.locationLabel}` : ""}
+                  ${snap.batteryLevel}% • ${snap.rangeVal} ${snap.rangeUnit}
+                  ${snap.locationLabel ? ` • ${snap.locationLabel}` : ""}
                   ${snap.relativeTime && snap.relativeTime !== "Never"
-                    ? ` â€¢ ${snap.relativeTime}`
+                    ? ` • ${snap.relativeTime}`
                     : ""}
                 </div>
               </div>
@@ -4544,8 +4544,8 @@ class PassableVehicleCard extends LitElement {
     const headerSubtext =
       c.subtitle ||
       (snapshots.length > 1
-        ? `${snapshots.length} Vehicles â€¢ ${activeSnap.statusLabel}`
-        : `${activeSnap.batteryLevel}% â€¢ ${activeSnap.rangeVal} ${activeSnap.rangeUnit} â€¢ ${activeSnap.statusLabel}`);
+        ? `${snapshots.length} Vehicles • ${activeSnap.statusLabel}`
+        : `${activeSnap.batteryLevel}% • ${activeSnap.rangeVal} ${activeSnap.rangeUnit} • ${activeSnap.statusLabel}`);
 
     return html`
       <ha-card>
@@ -7901,7 +7901,7 @@ class PassableVehicleCardEditor extends LitElement {
 
                   <div class="profile-settings-grid">
                     <div class="sub-col">
-                      <label class="sub-label">Default Temp (Â°F)</label>
+                      <label class="sub-label">Default Temp (°F)</label>
                       <input
                         type="number"
                         class="input-text"
