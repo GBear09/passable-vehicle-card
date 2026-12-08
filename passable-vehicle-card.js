@@ -9,7 +9,7 @@
  * 24h battery sparkline, direct climate/EVSE controls, interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.4.0";
+const CARD_VERSION = "2.5.0";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -217,6 +217,7 @@ class PassableVehicleCard extends LitElement {
       title: "My Vehicle",
       display_mode: "summary",
       detail_mode: "expand",
+      alert_layout: "auto",
       layout: "hero",
       show_header: false,
       show_summary_strip: true,
@@ -232,6 +233,8 @@ class PassableVehicleCard extends LitElement {
     }
     const displayMode = config.display_mode === "full" ? "full" : "summary";
     const detailMode = String(config.detail_mode || "expand").toLowerCase() === "popup" ? "popup" : "expand";
+    const rawAlertLayout = String(config.alert_layout || "auto").toLowerCase();
+    const alertLayout = ["auto", "strip", "compact", "badge"].includes(rawAlertLayout) ? rawAlertLayout : "auto";
     const defaultShowHeader = displayMode === "full";
     const prevConfig = this.config;
     this.config = {
@@ -263,6 +266,7 @@ class PassableVehicleCard extends LitElement {
       auto_expand_map_away: config.auto_expand_map_away !== false,
       ...config,
       detail_mode: detailMode,
+      alert_layout: alertLayout,
     };
     if (detailMode === "popup") {
       this._expandedTelemetryKeys = {};
@@ -1149,14 +1153,14 @@ class PassableVehicleCard extends LitElement {
       stateTone = "charging";
       statusLabel =
         chargePowerKw > 0.05
-          ? `Charging · ${chargePowerKw.toFixed(1)} kW`
+          ? `Charging Â· ${chargePowerKw.toFixed(1)} kW`
           : "Charging";
     } else if (isEngineOn) {
       stateTone = "driving";
       statusLabel = "Engine On";
     } else if (isClimateOn) {
       stateTone = "climate";
-      statusLabel = `Climate ${climateTemp}°F`;
+      statusLabel = `Climate ${climateTemp}Â°F`;
     } else if (openClosures.length > 0) {
       stateTone = "alert";
       statusLabel =
@@ -2732,7 +2736,7 @@ class PassableVehicleCard extends LitElement {
           <span class="summary-status-label">${leftLabel}</span>
           ${primary.locationLabel
             ? html`
-                <span class="summary-sep">•</span>
+                <span class="summary-sep">â€¢</span>
                 <button
                   type="button"
                   class="summary-meta-pill clickable ${primary.isAway ? "away" : "home"}"
@@ -2757,7 +2761,7 @@ class PassableVehicleCard extends LitElement {
                   type="button"
                   class="strip-circle-btn ${primary.isLocked ? "locked" : "unlocked"}"
                   @click=${(e) => this._toggleLock(primary.entities.lock, e)}
-                  title="${primary.isLocked ? "Locked — tap to unlock" : "Unlocked — tap to lock"}"
+                  title="${primary.isLocked ? "Locked â€” tap to unlock" : "Unlocked â€” tap to lock"}"
                 >
                   <ha-icon
                     icon="${primary.isLocked ? "mdi:lock" : "mdi:lock-open-variant"}"
@@ -2827,49 +2831,74 @@ class PassableVehicleCard extends LitElement {
 
     const chips = [];
     if (snap.isEngineOn) {
-      chips.push(html`<span class="zone-inline-chip driving">On</span>`);
+      chips.push({ severity: 1, cls: "driving", icon: "mdi:engine", label: "On", shortLabel: "On" });
     }
     if (snap.hasLock && !snap.isLocked) {
-      chips.push(html`<span class="zone-inline-chip warning">Unlocked</span>`);
+      chips.push({ severity: 2, cls: "warning", icon: "mdi:lock-open-variant-outline", label: "Unlocked", shortLabel: "Unlk" });
     }
     if (snap.openClosures.length > 0) {
       const label =
         snap.openClosures.length === 1
           ? `${snap.openClosures[0].short} Open`
           : `${snap.openClosures.length} Open`;
-      chips.push(html`<span class="zone-inline-chip danger">${label}</span>`);
+      chips.push({ severity: 3, cls: "danger", icon: "mdi:car-door", label, shortLabel: label });
     }
     if (snap.tpmsWarn) {
-      chips.push(html`<span class="zone-inline-chip danger">TPMS</span>`);
+      chips.push({ severity: 3, cls: "danger", icon: "mdi:car-tire-alert", label: "TPMS", shortLabel: "TPMS" });
     }
     if (snap.hasDtcAlert) {
-      chips.push(
-        html`<span class="zone-inline-chip danger">DTC ${snap.dtcCount}</span>`
-      );
+      chips.push({ severity: 3, cls: "danger", icon: "mdi:alert-circle-outline", label: `DTC ${snap.dtcCount}`, shortLabel: `DTC ${snap.dtcCount}` });
     }
     if (snap.isCharging && snap.chargePowerKw > 0.05) {
-      chips.push(
-        html`<span class="zone-inline-chip success">${snap.chargePowerKw.toFixed(1)} kW</span>`
-      );
+      const kwLabel = `${snap.chargePowerKw.toFixed(1)} kW`;
+      chips.push({ severity: 1, cls: "success", icon: "mdi:lightning-bolt", label: kwLabel, shortLabel: kwLabel });
     }
     if (snap.isClimateOn) {
-      chips.push(
-        html`<span class="zone-inline-chip info">${snap.climateTemp}°F</span>`
-      );
+      const climLabel = `${snap.climateTemp}Â°F`;
+      chips.push({ severity: 1, cls: "info", icon: "mdi:fan", label: climLabel, shortLabel: climLabel });
     }
     if (this._getVehicles().length > 1 && snap.locationLabel) {
-      chips.push(
-        html`<button
-          type="button"
-          class="zone-inline-chip location clickable ${snap.isAway ? "away" : ""}"
-          @click=${(e) => this._openLocationModal(snap.idx, e)}
-          title="View ${vehCfg.title} on map"
-        >
-          <ha-icon icon="${snap.locationIcon}" style="--mdc-icon-size:11px;"></ha-icon>
-          <span>${snap.locationLabel}</span>
-        </button>`
-      );
+      chips.push({
+        severity: 0,
+        cls: `location clickable ${snap.isAway ? "away" : ""}`,
+        icon: snap.locationIcon,
+        label: snap.locationLabel,
+        shortLabel: snap.locationLabel,
+        title: `View ${vehCfg.title} on map`,
+        onClick: (e) => this._openLocationModal(snap.idx, e),
+      });
     }
+    chips.sort((a, b) => b.severity - a.severity);
+
+    const alertMode = String(this.config?.alert_layout || "auto").toLowerCase();
+    const alertLayout = ["strip", "compact", "badge"].includes(alertMode)
+      ? alertMode
+      : (this.config?.detail_mode === "popup" ? "compact" : "strip");
+
+    const renderChip = (ch, extraCls = "", useShort = false) => ch.onClick
+      ? html`<button
+          type="button"
+          class="zone-inline-chip ${ch.cls} ${extraCls}"
+          @click=${ch.onClick}
+          title="${ch.title || ch.label}"
+        >
+          ${ch.icon ? html`<ha-icon icon="${ch.icon}" style="--mdc-icon-size:11px;"></ha-icon>` : ""}
+          <span>${useShort ? (ch.shortLabel || ch.label) : ch.label}</span>
+        </button>`
+      : html`<span class="zone-inline-chip ${ch.cls} ${extraCls}" title="${ch.title || ch.label}">
+          ${ch.icon ? html`<ha-icon icon="${ch.icon}" style="--mdc-icon-size:11px;"></ha-icon>` : ""}
+          <span>${useShort ? (ch.shortLabel || ch.label) : ch.label}</span>
+        </span>`;
+
+    const topChip = chips[0] || null;
+    const alertOnlyChips = chips.filter((ch) => ch.severity >= 2);
+    const badgeTarget = alertOnlyChips.length > 0 ? alertOnlyChips : (chips.length > 0 && alertLayout === "badge" ? chips : []);
+    const badgeTop = badgeTarget[0] || null;
+    const badgeCls = badgeTop
+      ? (badgeTop.cls.includes("danger") ? "danger" : (badgeTop.cls.includes("warning") ? "warning" : (badgeTop.cls.includes("info") ? "info" : "neutral")))
+      : "neutral";
+    const badgeTitle = chips.map((ch) => ch.label).join(" â€¢ ");
+    const badgeText = badgeTarget.length > 1 ? String(badgeTarget.length) : "!";
 
     let subText = snap.closures.length > 0 ? "All Closed" : "Standby";
     if (snap.isCharging) {
@@ -2878,13 +2907,13 @@ class PassableVehicleCard extends LitElement {
           ? `${snap.chargeEta} left${snap.acLimit ? ` to ${Math.round(snap.acLimit)}%` : ""}`
           : "Charging active";
     } else if (snap.isEngineOn) {
-      subText = snap.locationLabel ? `Active · ${snap.locationLabel}` : "Vehicle active";
+      subText = snap.locationLabel ? `Active Â· ${snap.locationLabel}` : "Vehicle active";
     } else if (snap.isClimateOn) {
-      subText = `Cabin preconditioning${snap.locationLabel ? ` · ${snap.locationLabel}` : ""}`;
+      subText = `Cabin preconditioning${snap.locationLabel ? ` Â· ${snap.locationLabel}` : ""}`;
     } else if (snap.isPlugged) {
-      subText = `Plugged${snap.acLimit ? ` · Limit ${Math.round(snap.acLimit)}%` : ""}`;
+      subText = `Plugged${snap.acLimit ? ` Â· Limit ${Math.round(snap.acLimit)}%` : ""}`;
     } else if (snap.locationLabel) {
-      subText = `${subText} · ${snap.locationLabel}`;
+      subText = `${subText} Â· ${snap.locationLabel}`;
     }
 
     const hasQuickTrayData =
@@ -2931,6 +2960,11 @@ class PassableVehicleCard extends LitElement {
                       alt="${vehCfg.title}"
                       class="vehicle-thumb-img"
                     />
+                    ${badgeTop && alertLayout === "badge"
+                      ? html`<span class="icon-corner-badge ${badgeCls}" title="${badgeTitle}">${badgeText}</span>`
+                      : badgeTop && alertLayout === "compact"
+                      ? html`<span class="icon-corner-badge narrow-fallback ${badgeCls}" title="${badgeTitle}">${badgeText}</span>`
+                      : ""}
                   </div>
                 `
               : html`
@@ -2939,13 +2973,25 @@ class PassableVehicleCard extends LitElement {
                       icon="${vehCfg.icon || "mdi:car-electric"}"
                       class="${snap.isCharging || snap.isEngineOn ? "pulse-icon" : ""}"
                     ></ha-icon>
+                    ${badgeTop && alertLayout === "badge"
+                      ? html`<span class="icon-corner-badge ${badgeCls}" title="${badgeTitle}">${badgeText}</span>`
+                      : badgeTop && alertLayout === "compact"
+                      ? html`<span class="icon-corner-badge narrow-fallback ${badgeCls}" title="${badgeTitle}">${badgeText}</span>`
+                      : ""}
                   </div>
                 `}
 
             <div class="vehicle-zone-title-wrap">
               <div class="vehicle-zone-title-row">
                 <h3 class="vehicle-zone-title">${vehCfg.title}</h3>
-                ${chips}
+                ${alertLayout === "compact" && topChip
+                  ? html`
+                      ${renderChip(topChip, "compact-inline", true)}
+                      ${chips.length > 1
+                        ? html`<span class="zone-inline-chip neutral compact-inline" title="${badgeTitle}">+${chips.length - 1}</span>`
+                        : ""}
+                    `
+                  : ""}
               </div>
 
               <div class="vehicle-zone-subtitle">
@@ -2962,7 +3008,7 @@ class PassableVehicleCard extends LitElement {
 
                 ${layout === "hero" && hasQuickTrayData
                   ? html`
-                      <span class="summary-sep">•</span>
+                      <span class="summary-sep">â€¢</span>
                       <button
                         type="button"
                         class="vehicle-inline-tray-btn ${isTrayExpanded ? "open" : ""}"
@@ -3009,11 +3055,11 @@ class PassableVehicleCard extends LitElement {
                     <span class="vehicle-range-val">${snap.rangeVal} ${snap.rangeUnit}</span>
                     ${snap.isPlugged
                       ? html`
-                          <span class="summary-sep">•</span>
+                          <span class="summary-sep">â€¢</span>
                           <span
                             class="vehicle-plug-inline ${snap.isCharging ? "charging" : "plugged"}"
                           >
-                            ${snap.isCharging ? "⚡" : "Plug"}
+                            ${snap.isCharging ? "âš¡" : "Plug"}
                           </span>
                         `
                       : ""}
@@ -3021,6 +3067,14 @@ class PassableVehicleCard extends LitElement {
                 </div>
               `}
         </div>
+
+        ${alertLayout === "strip" && chips.length > 0
+          ? html`
+              <div class="unit-alert-strip" @click=${(e) => e.stopPropagation()}>
+                ${chips.map((ch) => renderChip(ch))}
+              </div>
+            `
+          : ""}
 
         ${layout === "hero" && isTrayExpanded
           ? html`
@@ -3143,7 +3197,7 @@ class PassableVehicleCard extends LitElement {
               style="--mdc-icon-size:13px;"
             ></ha-icon>
             <span>
-              ${primary.isClimateOn ? `Climate ${primary.climateTemp}°` : "Climate"}
+              ${primary.isClimateOn ? `Climate ${primary.climateTemp}Â°` : "Climate"}
             </span>
           </button>
           <button
@@ -3170,7 +3224,7 @@ class PassableVehicleCard extends LitElement {
           class="footer-command-link"
           @click=${(e) => this._openModal(0, "overview", e)}
         >
-          Command Center →
+          Command Center â†’
         </button>
       </div>
     `;
@@ -3340,7 +3394,7 @@ class PassableVehicleCard extends LitElement {
                   style="color: ${tempColor}; border-color: ${tempColor};"
                 >
                   <ha-icon icon="mdi:thermometer"></ha-icon>
-                  <span>${snap.climateTemp}°F</span>
+                  <span>${snap.climateTemp}Â°F</span>
                 </div>
               `
             : ""}
@@ -3447,7 +3501,7 @@ class PassableVehicleCard extends LitElement {
             <div class="passable-section-title">Quick Actions</div>
             <div class="quick-actions-sub">
               Updated ${snap.relativeTime}
-              ${snap.locationLabel ? ` • ${snap.locationLabel}` : ""}
+              ${snap.locationLabel ? ` â€¢ ${snap.locationLabel}` : ""}
             </div>
           </div>
           <div class="quick-actions-btns">
@@ -3497,7 +3551,7 @@ class PassableVehicleCard extends LitElement {
       snap.locationUpdatedRel && snap.locationUpdatedRel !== "Never"
         ? `Updated ${snap.locationUpdatedRel}`
         : `Updated ${snap.relativeTime}`;
-    const subText = coordsText ? `${updatedText} · ${coordsText}` : updatedText;
+    const subText = coordsText ? `${updatedText} Â· ${coordsText}` : updatedText;
 
     return html`
       <div
@@ -3643,7 +3697,7 @@ class PassableVehicleCard extends LitElement {
           <div class="passable-section-header">
             <span class="passable-section-title">Driver Presets</span>
             <span class="zone-inline-chip ${snap.isClimateOn ? "info" : "neutral"}">
-              ${snap.isClimateOn ? `Active · ${snap.climateTemp}°F` : "Climate Off"}
+              ${snap.isClimateOn ? `Active Â· ${snap.climateTemp}Â°F` : "Climate Off"}
             </span>
           </div>
           <div class="profile-selector">
@@ -3656,7 +3710,7 @@ class PassableVehicleCard extends LitElement {
                 >
                   <ha-ripple></ha-ripple>
                   <ha-icon icon="${p.icon || "mdi:account"}"></ha-icon>
-                  <span>${p.name} (${p.temp ?? 72}°)</span>
+                  <span>${p.name} (${p.temp ?? 72}Â°)</span>
                 </button>
               `
             )}
@@ -3673,10 +3727,10 @@ class PassableVehicleCard extends LitElement {
                 @click=${() => this._stepStagedTemp(vehCfg, -1)}
               >
                 <ha-ripple></ha-ripple>
-                −
+                âˆ’
               </button>
               <span class="hero-step-val" style="color:${tColor};">
-                ${Math.round(st.temp)}°
+                ${Math.round(st.temp)}Â°
               </span>
               <button
                 type="button"
@@ -3698,7 +3752,7 @@ class PassableVehicleCard extends LitElement {
                 @click=${() => this._stepStagedDuration(vehCfg, -5)}
               >
                 <ha-ripple></ha-ripple>
-                −
+                âˆ’
               </button>
               <span class="hero-step-val" style="color:var(--primary-color);">
                 ${Math.round(st.duration)}<span class="stepper-unit">m</span>
@@ -3891,13 +3945,13 @@ class PassableVehicleCard extends LitElement {
                   : snap.isCharging
                   ? `Charging${snap.chargePowerKw > 0.05 ? ` at ${snap.chargePowerKw.toFixed(1)} kW` : ""}`
                   : snap.isPlugged
-                  ? "Plugged In · Standby"
+                  ? "Plugged In Â· Standby"
                   : "Unplugged"}
               </div>
               <div class="charge-hero-sub">
                 ${snap.isCharging && snap.chargeEta !== "--"
                   ? `${snap.chargeEta} remaining${snap.acLimit ? ` to ${Math.round(snap.acLimit)}%` : ""}`
-                  : `${isIce ? "Fuel" : "Battery"} ${snap.batteryLevel}% (${snap.rangeVal} ${snap.rangeUnit})${snap.acLimit !== null ? ` • AC Limit ${Math.round(snap.acLimit)}%` : ""}`}
+                  : `${isIce ? "Fuel" : "Battery"} ${snap.batteryLevel}% (${snap.rangeVal} ${snap.rangeUnit})${snap.acLimit !== null ? ` â€¢ AC Limit ${Math.round(snap.acLimit)}%` : ""}`}
               </div>
             </div>
           </div>
@@ -4118,7 +4172,7 @@ class PassableVehicleCard extends LitElement {
       <div class="slider-control">
         <div class="slider-header">
           <span class="slider-label">Current Limit</span>
-          <span class="zone-inline-chip info">${currentVal}${unit} · ~${kw} kW</span>
+          <span class="zone-inline-chip info">${currentVal}${unit} Â· ~${kw} kW</span>
         </div>
         <div class="p-slider-wrap">
           <div class="p-slider-track">
@@ -4393,10 +4447,10 @@ class PassableVehicleCard extends LitElement {
               <div class="popup-title-stack">
                 <h3>${vehCfg.title} Command Center</h3>
                 <div class="popup-header-sub">
-                  ${snap.batteryLevel}% • ${snap.rangeVal} ${snap.rangeUnit}
-                  ${snap.locationLabel ? ` • ${snap.locationLabel}` : ""}
+                  ${snap.batteryLevel}% â€¢ ${snap.rangeVal} ${snap.rangeUnit}
+                  ${snap.locationLabel ? ` â€¢ ${snap.locationLabel}` : ""}
                   ${snap.relativeTime && snap.relativeTime !== "Never"
-                    ? ` • ${snap.relativeTime}`
+                    ? ` â€¢ ${snap.relativeTime}`
                     : ""}
                 </div>
               </div>
@@ -4490,8 +4544,8 @@ class PassableVehicleCard extends LitElement {
     const headerSubtext =
       c.subtitle ||
       (snapshots.length > 1
-        ? `${snapshots.length} Vehicles • ${activeSnap.statusLabel}`
-        : `${activeSnap.batteryLevel}% • ${activeSnap.rangeVal} ${activeSnap.rangeUnit} • ${activeSnap.statusLabel}`);
+        ? `${snapshots.length} Vehicles â€¢ ${activeSnap.statusLabel}`
+        : `${activeSnap.batteryLevel}% â€¢ ${activeSnap.rangeVal} ${activeSnap.rangeUnit} â€¢ ${activeSnap.statusLabel}`);
 
     return html`
       <ha-card>
@@ -5081,7 +5135,7 @@ class PassableVehicleCard extends LitElement {
         gap: 10px;
         min-width: 0;
         flex: 1;
-        overflow: hidden;
+        overflow: visible;
       }
       .vehicle-thumb-wrap {
         width: 72px;
@@ -5095,7 +5149,8 @@ class PassableVehicleCard extends LitElement {
         box-sizing: border-box;
         background: var(--m3-surface-high);
         border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
-        overflow: hidden;
+        position: relative;
+        overflow: visible;
       }
       .vehicle-thumb-wrap.active-charging {
         border-color: color-mix(in srgb, var(--m3-good) 45%, transparent);
@@ -5113,6 +5168,8 @@ class PassableVehicleCard extends LitElement {
         max-width: 100%;
         max-height: 100%;
         object-fit: contain;
+        border-radius: inherit;
+        overflow: hidden;
       }
 
       .vehicle-icon-wrap {
@@ -5123,6 +5180,8 @@ class PassableVehicleCard extends LitElement {
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
+        position: relative;
+        overflow: visible;
         background: var(--m3-surface-highest);
         color: var(--m3-on-surface-variant);
         border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
@@ -5162,9 +5221,46 @@ class PassableVehicleCard extends LitElement {
       .vehicle-zone-title-row {
         display: flex;
         align-items: center;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         gap: 5px;
         min-width: 0;
+        overflow: hidden;
+      }
+      .unit-alert-strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+        padding-top: 6px;
+        margin-top: 1px;
+        border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 42%, transparent);
+      }
+      .icon-corner-badge {
+        position: absolute;
+        top: -4px;
+        right: -4px;
+        min-width: 17px;
+        height: 17px;
+        padding: 0 4px;
+        border-radius: var(--m3-radius-full);
+        font-size: 10.5px;
+        font-weight: 800;
+        line-height: 17px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 0 0 2px var(--m3-surface);
+        pointer-events: none;
+        z-index: 2;
+      }
+      .icon-corner-badge.danger { background: var(--m3-danger); color: var(--m3-on-error, #fff); }
+      .icon-corner-badge.warning { background: var(--m3-warn); color: var(--m3-on-surface, #111); }
+      .icon-corner-badge.info { background: var(--m3-info, var(--m3-primary)); color: var(--m3-on-primary, #fff); }
+      .icon-corner-badge.neutral { background: var(--m3-surface-highest); color: var(--m3-on-surface); }
+      .icon-corner-badge.narrow-fallback { display: none; }
+      @container (max-width: 340px) {
+        .zone-inline-chip.compact-inline { display: none; }
+        .icon-corner-badge.narrow-fallback { display: inline-flex; }
       }
       .vehicle-zone-title {
         font-family: var(--ha-font-family-heading, var(--font-family, inherit));
@@ -7544,6 +7640,20 @@ class PassableVehicleCardEditor extends LitElement {
               <option value="popup">Open Popup (Best for Wall Dashboards)</option>
             </select>
           </div>
+          <div class="sub-col">
+            <label class="label">Alert Chips Layout</label>
+            <select
+              class="input-select"
+              .value=${["auto", "strip", "compact", "badge"].includes(String(c.alert_layout || "auto").toLowerCase()) ? String(c.alert_layout || "auto").toLowerCase() : "auto"}
+              .configValue=${"alert_layout"}
+              @change=${this._valueChanged}
+            >
+              <option value="auto">Auto (Follows Detail Mode)</option>
+              <option value="strip">Full-Width Alert Strip</option>
+              <option value="compact">Compact Priority Chip (+N)</option>
+              <option value="badge">Icon Corner Badge</option>
+            </select>
+          </div>
         </div>
 
         <div class="profiles-section">
@@ -7791,7 +7901,7 @@ class PassableVehicleCardEditor extends LitElement {
 
                   <div class="profile-settings-grid">
                     <div class="sub-col">
-                      <label class="sub-label">Default Temp (°F)</label>
+                      <label class="sub-label">Default Temp (Â°F)</label>
                       <input
                         type="number"
                         class="input-text"

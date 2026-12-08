@@ -5,20 +5,25 @@ All notable changes to **Passable Vehicle Card** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-07
+
+### Changed
+- **detail_mode-Aware Alert Chips (`alert_layout`)**: Added `alert_layout` (`auto` | `strip` | `compact` | `badge`) with severity-ranked vehicle status chips, non-wrapping `.vehicle-zone-title-row` protection, full-width `.unit-alert-strip` in `expand` mode, and fixed-height priority chip + `+N` (with narrow `.icon-corner-badge` fallback) in `popup` mode.
+
 ## [2.2.0] - 2026-12-01
 
 ### Changed
 - **Material 3 Expressive (M3E) Design Overhaul**:
   - Added full `--m3-*` Material 3 Expressive surface, accent, shape, spring motion, state-layer, and focus-ring token system in `:host` with Home Assistant theme fallbacks.
   - Upgraded `ha-card`, summary strip, vehicle zone cards, KPI cards, and section cards to M3 surface container hierarchy (`--m3-surface-low` / `--m3-surface` / `--m3-surface-high` / `--m3-surface-highest`) and harmonized semantic vehicle/charge/climate/driving colors via `color-mix()`.
-  - Moved the modal `.close-button` (`40×40px` circle) to the leading left side of `.popup-header`, unified the dialog/sheet surface (`--m3-surface-high`, `28px` radius, `--md-sys-elevation-level3`, no border), scrim tokens, and `32×4px` mobile drag handle.
-  - Added expressive `:active` corner-radius morphing (`9999px` → `8px`/`12px`) with spring physics across buttons, pills, chips, tabs, steppers, and seat controls, upgraded `28px` circle buttons to `34px`, and thickened charge limit sliders (`12px` track, `22px` expressive thumb).
+  - Moved the modal `.close-button` (`40Ã—40px` circle) to the leading left side of `.popup-header`, unified the dialog/sheet surface (`--m3-surface-high`, `28px` radius, `--md-sys-elevation-level3`, no border), scrim tokens, and `32Ã—4px` mobile drag handle.
+  - Added expressive `:active` corner-radius morphing (`9999px` â†’ `8px`/`12px`) with spring physics across buttons, pills, chips, tabs, steppers, and seat controls, upgraded `28px` circle buttons to `34px`, and thickened charge limit sliders (`12px` track, `22px` expressive thumb).
   - Added `getGridOptions()` for Home Assistant Sections dashboard layout support, `:focus-visible` focus rings, `@media (prefers-reduced-motion: reduce)` across all animations/transitions, and M3 token styling in the Visual Editor.
 
 ## [2.1.4] - 2026-11-22
 
 ### Fixed
-- **1:1 Square Auto-Fitted Map Pin Image**: Added client-side transparent bounding-box trimming and centered `128×128` square canvas pre-fitting (`_ensureSquaredMarkerImage`) before passing the vehicle photo as `entity_picture`, ensuring Home Assistant's square `background-size: cover` marker pin displays the entire vehicle uncropped across all HA versions and map engines without Shadow DOM CSS part fragility.
+- **1:1 Square Auto-Fitted Map Pin Image**: Added client-side transparent bounding-box trimming and centered `128Ã—128` square canvas pre-fitting (`_ensureSquaredMarkerImage`) before passing the vehicle photo as `entity_picture`, ensuring Home Assistant's square `background-size: cover` marker pin displays the entire vehicle uncropped across all HA versions and map engines without Shadow DOM CSS part fragility.
 
 ## [2.1.3] - 2026-11-22
 
@@ -47,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.0.0] - 2026-11-21
 
 ### Added
-- **Passable Summary + Command Center Packaging**: Aligned dashboard card layout and styling with `passable-hvac-card` and `passable-lighting-card` — featuring a compact top status strip (`.vehicle-summary-strip`), state-tinted vehicle summary tile (`.vehicle-zone-card`) with hairline battery bar + AC limit marker, expandable quick-telemetry mini-card tray (`12V`, `Odo`, `TPMS`, `EVSE`), and quick-action footer strip.
+- **Passable Summary + Command Center Packaging**: Aligned dashboard card layout and styling with `passable-hvac-card` and `passable-lighting-card` â€” featuring a compact top status strip (`.vehicle-summary-strip`), state-tinted vehicle summary tile (`.vehicle-zone-card`) with hairline battery bar + AC limit marker, expandable quick-telemetry mini-card tray (`12V`, `Odo`, `TPMS`, `EVSE`), and quick-action footer strip.
 - **Dual Summary Layouts (`layout: hero | rings`)**: Added selectable **Hero + Hairline Bar** (default) and **Dual Rings** (Battery % + Range) layouts in the visual editor.
 - **4-Tab Command Center Modal / Bottom Sheet**: Clicking the card opens a responsive centered dialog (desktop) / swipe-down bottom sheet (mobile) with 4 tabs: **Overview**, **Climate**, **Charge / Fuel**, and **Health** (Doors & Closures + Diagnostics & Maintenance). Also supports `display_mode: full` for inline 4-tab embedding.
 - **3-Layer Background Scroll Lock**: Prevents background dashboard scrolling when the popup is open via `overscroll-behavior: contain` across all viewports, Shadow-DOM-aware ref-counted background scroll lock, and non-passive `wheel`/`touchmove` boundary guards, plus `Escape` key dismissal.
