@@ -5,6 +5,19 @@ All notable changes to **Passable Vehicle Card** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-13
+
+### Added
+- **Immediate Command-Sending Feedback**: Added instant in-button loading spinners, disabled double-tap guards, and live toast status/error feedback across all Home Assistant command controls:
+  - **Start / Stop Climate**: Shows `"Sending..."` / `"Stopping..."` with a spinning loader and `"Sending Start Climate command..."` / `"Sending Stop Climate command..."` toast immediately on tap, followed by a live `"Confirming (20s)..."` countdown chip on the Climate tab until the 20s confirmation refresh completes or the vehicle reports the new state.
+  - **Save Climate Profile**: Shows a loading spinner on the Save button and `"Saving..."` toast while persisting to the dashboard config.
+  - **Start / Stop Charging**: Awaits the service call with `"Starting..."` / `"Stopping..."` button states and accurate post-call toast/error reporting.
+  - **Lock / Unlock**: Shows spinning loader states (`"Locking..."` / `"Unlocking..."`) across the summary strip, footer strip, overview hero overlay, and popup header chip.
+  - **Force Vehicle Cloud Refresh**: Spins the refresh icon and updates the Health tab button to `"Refreshing Vehicle Status..."` until the refresh service resolves.
+  - **EVSE & AC Current Select Chips**: Added missing feedback—tapped chip now shows a spinner and toast while `select_option` is in flight.
+  - **AC / DC Charge Limit & EVSE Current Sliders**: Shows a spinner next to the value label and holds the staged slider position until `set_value` settles.
+- **Toast Stacking & Tone Styling**: Moved `.toast` after the modal overlay (`z-index: 10005`) so it always renders above the Command Center popup, with distinct `info` (spinner), `success`, and `error` styles.
+
 ## [2.5.1] - 2026-12-07
 
 ### Fixed

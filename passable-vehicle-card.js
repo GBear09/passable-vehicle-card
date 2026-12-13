@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.3.1
+ * Version: 2.6.0
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -9,7 +9,7 @@
  * 24h battery sparkline, direct climate/EVSE controls, interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.5.1";
+const CARD_VERSION = "2.6.0";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -144,6 +144,9 @@ class PassableVehicleCard extends LitElement {
       _currentView: { state: true },
       _animDirection: { state: true },
       _toastMsg: { state: true },
+      _toastTone: { state: true },
+      _pendingCommands: { state: true },
+      _climateConfirming: { state: true },
       _expandedTelemetryKeys: { state: true },
       _historyCache: { state: true },
       _stagingRevision: { state: true },
@@ -161,6 +164,9 @@ class PassableVehicleCard extends LitElement {
     this._currentView = "overview";
     this._animDirection = "none";
     this._toastMsg = null;
+    this._toastTone = "success";
+    this._pendingCommands = {};
+    this._climateConfirming = {};
     this._expandedTelemetryKeys = {};
     this._historyCache = {};
     this._historyInFlight = new Set();
@@ -180,7 +186,7 @@ class PassableVehicleCard extends LitElement {
     this._mapCardHelpersPromise = null;
     this._mapResizeTimer = null;
     this._mapScrollTimer = null;
-    this._countdownTimer = null;
+    this._countdownTimers = {};
     this._toastTimer = null;
     this._closeModalTimer = null;
     this._swipeResetTimer = null;
@@ -325,8 +331,8 @@ class PassableVehicleCard extends LitElement {
     window.removeEventListener("keydown", this._onKeyDown);
     this._detachOverlayScrollGuard();
     this._unlockBackgroundScroll();
-    clearInterval(this._countdownTimer);
-    this._countdownTimer = null;
+    Object.values(this._countdownTimers || {}).forEach((t) => clearInterval(t));
+    this._countdownTimers = {};
     clearTimeout(this._toastTimer);
     clearTimeout(this._closeModalTimer);
     clearTimeout(this._swipeResetTimer);
@@ -1418,12 +1424,41 @@ class PassableVehicleCard extends LitElement {
     this.dispatchEvent(ev);
   }
 
-  _showToast(msg) {
+  _showToast(msg, tone = "success", duration = 2800) {
     this._toastMsg = msg;
+    this._toastTone = tone;
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => {
-      this._toastMsg = null;
-    }, 2800);
+    if (duration > 0) {
+      this._toastTimer = setTimeout(() => {
+        this._toastMsg = null;
+      }, duration);
+    }
+  }
+
+  _setPendingCommand(key, value) {
+    const next = { ...(this._pendingCommands || {}) };
+    if (value) {
+      next[key] = value;
+    } else {
+      delete next[key];
+    }
+    this._pendingCommands = next;
+  }
+
+  _isCommandPending(key) {
+    return Boolean(this._pendingCommands?.[key]);
+  }
+
+  _clearClimateConfirming(vehKey) {
+    if (this._countdownTimers?.[vehKey]) {
+      clearInterval(this._countdownTimers[vehKey]);
+      delete this._countdownTimers[vehKey];
+    }
+    if (this._climateConfirming?.[vehKey]) {
+      const next = { ...this._climateConfirming };
+      delete next[vehKey];
+      this._climateConfirming = next;
+    }
   }
 
   _resetMapState() {
@@ -2273,41 +2308,83 @@ class PassableVehicleCard extends LitElement {
     );
   }
 
-  _toggleLock(entityId, ev = null) {
+  async _toggleLock(entityId, ev = null) {
     if (ev) ev.stopPropagation();
     if (!entityId || !this.hass?.states?.[entityId]) return;
+    const key = `lock:${entityId}`;
+    if (this._isCommandPending(key)) return;
     this._fireHaptic("medium");
     const isLocked = this.hass.states[entityId].state === "locked";
     const service = isLocked ? "unlock" : "lock";
-    this.hass.callService("lock", service, { entity_id: entityId });
-    this._showToast(`Sent ${service.toUpperCase()} command`);
+    this._setPendingCommand(key, service);
+    this._showToast(
+      service === "lock" ? "Sending Lock command..." : "Sending Unlock command...",
+      "info",
+      30000
+    );
+    try {
+      await this.hass.callService("lock", service, { entity_id: entityId });
+      this._showToast(
+        service === "lock" ? "Lock command sent" : "Unlock command sent",
+        "success"
+      );
+    } catch (err) {
+      this._showToast(
+        `Error sending ${service} command: ${err?.message || err}`,
+        "error",
+        4500
+      );
+    } finally {
+      this._setPendingCommand(key, false);
+    }
   }
 
-  _setInputSelect(entityId, option) {
+  async _setInputSelect(entityId, option) {
     if (!entityId) return;
+    const key = `select:${entityId}`;
+    if (this._isCommandPending(key)) return;
     this._fireHaptic("light");
     const domain = entityId.split(".")[0];
-    this.hass.callService(domain, "select_option", {
-      entity_id: entityId,
-      option,
-    });
+    this._setPendingCommand(key, option);
+    this._showToast(`Setting current to ${option}...`, "info", 15000);
+    try {
+      await this.hass.callService(domain, "select_option", {
+        entity_id: entityId,
+        option,
+      });
+      this._showToast(`Current set to ${option}`, "success");
+    } catch (err) {
+      this._showToast(`Error setting current: ${err?.message || err}`, "error", 4500);
+    } finally {
+      this._setPendingCommand(key, false);
+    }
   }
 
-  _setLimitValue(entityId, value, unit = null) {
+  async _setLimitValue(entityId, value, unit = null, onSettled = null) {
     if (!entityId) return;
+    const key = `limit:${entityId}`;
     this._fireHaptic("light");
     const domain = entityId.startsWith("number.") ? "number" : "input_number";
     const numVal = parseFloat(value);
-    this.hass.callService(domain, "set_value", {
-      entity_id: entityId,
-      value: numVal,
-    });
     const stateObj = this.hass.states[entityId];
     const unitStr =
       unit !== null
         ? unit
         : stateObj?.attributes?.unit_of_measurement || "%";
-    this._showToast(`Setting Limit to ${numVal}${unitStr}`);
+    this._setPendingCommand(key, true);
+    this._showToast(`Setting limit to ${numVal}${unitStr}...`, "info", 15000);
+    try {
+      await this.hass.callService(domain, "set_value", {
+        entity_id: entityId,
+        value: numVal,
+      });
+      this._showToast(`Limit set to ${numVal}${unitStr}`, "success");
+    } catch (err) {
+      this._showToast(`Error setting limit: ${err?.message || err}`, "error", 4500);
+    } finally {
+      this._setPendingCommand(key, false);
+      if (typeof onSettled === "function") onSettled();
+    }
   }
 
   _cycleWheel(vehCfg) {
@@ -2357,33 +2434,51 @@ class PassableVehicleCard extends LitElement {
   }
 
   async _handleClimateStart(vehCfg, entities) {
+    const startKey = `${vehCfg.key}:climate_start`;
+    const stopKey = `${vehCfg.key}:climate_stop`;
+    if (this._isCommandPending(startKey) || this._isCommandPending(stopKey)) return;
+
     this._fireHaptic("medium");
     const st = this._ensureVehicleStaging(vehCfg);
     const deviceId = this._getDeviceId(vehCfg);
 
     const customTarget = vehCfg.start_climate_service || vehCfg.start_climate_script;
-    if (customTarget) {
-      const [domain, service] = customTarget.split(".");
-      await this.hass.callService(domain, service, {
-        device_id: deviceId || undefined,
-        temperature: st.temp,
-        duration: st.duration,
-        climate: true,
-        defrost: st.defrost,
-        heating: st.heating,
-        steering_wheel: st.wheel,
-        flseat: st.seats.fl,
-        frseat: st.seats.fr,
-        rlseat: st.seats.rl,
-        rrseat: st.seats.rr,
-      });
-      this._showToast("Climate Started. Confirming in 20s...");
-      this._startPostClimateCountdown(vehCfg);
+    const hasKiaUvo = Boolean(this.hass.services?.kia_uvo?.start_climate);
+    const hasClimateEntity = Boolean(
+      entities.hvac_active && entities.hvac_active.startsWith("climate.")
+    );
+
+    if (!customTarget && !hasKiaUvo && !hasClimateEntity) {
+      this._showToast("No climate service configured", "error");
       return;
     }
 
-    if (this.hass.services?.kia_uvo?.start_climate) {
-      try {
+    this._clearClimateConfirming(vehCfg.key);
+    this._setPendingCommand(startKey, true);
+    this._showToast("Sending Start Climate command...", "info", 30000);
+
+    try {
+      if (customTarget) {
+        const [domain, service] = customTarget.split(".");
+        await this.hass.callService(domain, service, {
+          device_id: deviceId || undefined,
+          temperature: st.temp,
+          duration: st.duration,
+          climate: true,
+          defrost: st.defrost,
+          heating: st.heating,
+          steering_wheel: st.wheel,
+          flseat: st.seats.fl,
+          frseat: st.seats.fr,
+          rlseat: st.seats.rl,
+          rrseat: st.seats.rr,
+        });
+        this._showToast("Climate start sent · Confirming in 20s...", "success", 4000);
+        this._startPostClimateCountdown(vehCfg, "start");
+        return;
+      }
+
+      if (hasKiaUvo) {
         await this.hass.callService("kia_uvo", "start_climate", {
           device_id: deviceId || undefined,
           temperature: st.temp,
@@ -2397,15 +2492,11 @@ class PassableVehicleCard extends LitElement {
           rlseat: st.seats.rl,
           rrseat: st.seats.rr,
         });
-        this._showToast("Climate Started. Confirming in 20s...");
-        this._startPostClimateCountdown(vehCfg);
-      } catch (err) {
-        this._showToast("Error starting climate: " + (err.message || err));
+        this._showToast("Climate start sent · Confirming in 20s...", "success", 4000);
+        this._startPostClimateCountdown(vehCfg, "start");
+        return;
       }
-      return;
-    }
 
-    if (entities.hvac_active && entities.hvac_active.startsWith("climate.")) {
       await this.hass.callService("climate", "set_temperature", {
         entity_id: entities.hvac_active,
         temperature: st.temp,
@@ -2414,108 +2505,137 @@ class PassableVehicleCard extends LitElement {
         entity_id: entities.hvac_active,
         hvac_mode: "heat_cool",
       });
-      this._showToast("Climate Started");
-      return;
+      this._showToast("Climate Started", "success");
+    } catch (err) {
+      this._showToast("Error starting climate: " + (err?.message || err), "error", 4500);
+    } finally {
+      this._setPendingCommand(startKey, false);
     }
-
-    this._showToast("No climate service configured");
   }
 
   async _handleClimateStop(vehCfg, entities) {
+    const startKey = `${vehCfg.key}:climate_start`;
+    const stopKey = `${vehCfg.key}:climate_stop`;
+    if (this._isCommandPending(startKey) || this._isCommandPending(stopKey)) return;
+
     this._fireHaptic("medium");
     const deviceId = this._getDeviceId(vehCfg);
     const customTarget = vehCfg.stop_climate_service || vehCfg.stop_climate_script;
-    if (customTarget) {
-      const [domain, service] = customTarget.split(".");
-      await this.hass.callService(
-        domain,
-        service,
-        deviceId ? { device_id: deviceId } : {}
-      );
-      this._showToast("Climate Stopped. Confirming in 20s...");
-      this._startPostClimateCountdown(vehCfg);
+    const hasKiaUvo = Boolean(this.hass.services?.kia_uvo?.stop_climate);
+    const hasClimateEntity = Boolean(
+      entities.hvac_active && entities.hvac_active.startsWith("climate.")
+    );
+
+    if (!customTarget && !hasKiaUvo && !hasClimateEntity) {
+      this._showToast("No climate stop service configured", "error");
       return;
     }
 
-    if (this.hass.services?.kia_uvo?.stop_climate) {
-      await this.hass.callService(
-        "kia_uvo",
-        "stop_climate",
-        deviceId ? { device_id: deviceId } : {}
-      );
-      this._showToast("Climate Stopped. Confirming in 20s...");
-      this._startPostClimateCountdown(vehCfg);
-      return;
-    }
+    this._clearClimateConfirming(vehCfg.key);
+    this._setPendingCommand(stopKey, true);
+    this._showToast("Sending Stop Climate command...", "info", 30000);
 
-    if (entities.hvac_active && entities.hvac_active.startsWith("climate.")) {
+    try {
+      if (customTarget) {
+        const [domain, service] = customTarget.split(".");
+        await this.hass.callService(
+          domain,
+          service,
+          deviceId ? { device_id: deviceId } : {}
+        );
+        this._showToast("Climate stop sent · Confirming in 20s...", "success", 4000);
+        this._startPostClimateCountdown(vehCfg, "stop");
+        return;
+      }
+
+      if (hasKiaUvo) {
+        await this.hass.callService(
+          "kia_uvo",
+          "stop_climate",
+          deviceId ? { device_id: deviceId } : {}
+        );
+        this._showToast("Climate stop sent · Confirming in 20s...", "success", 4000);
+        this._startPostClimateCountdown(vehCfg, "stop");
+        return;
+      }
+
       await this.hass.callService("climate", "set_hvac_mode", {
         entity_id: entities.hvac_active,
         hvac_mode: "off",
       });
-      this._showToast("Climate Stopped");
-      return;
+      this._showToast("Climate Stopped", "success");
+    } catch (err) {
+      this._showToast("Error stopping climate: " + (err?.message || err), "error", 4500);
+    } finally {
+      this._setPendingCommand(stopKey, false);
     }
-
-    this._showToast("No climate stop service configured");
   }
 
   async _saveCurrentToProfile(vehCfg) {
+    const saveKey = `${vehCfg.key}:climate_save`;
+    if (this._isCommandPending(saveKey)) return;
     this._fireHaptic("medium");
     const st = this._ensureVehicleStaging(vehCfg);
     const profiles = st.profiles || [];
     const profile = profiles.find((p) => p.id === st.selectedProfileId);
     if (!profile) return;
 
-    profile.temp = st.temp;
-    profile.duration = st.duration;
-    profile.defrost = st.defrost;
-    profile.heating = st.heating;
-    profile.steering_wheel = st.wheel;
-    profile.seats = { ...(st.seats || { fl: 0, fr: 0, rl: 0, rr: 0 }) };
-
-    const updatedProfiles = JSON.parse(JSON.stringify(profiles));
-    if (vehCfg._isMultiItem && Array.isArray(this.config?.vehicles)) {
-      const nextVehicles = this.config.vehicles.map((v, i) =>
-        i === vehCfg._index ? { ...v, climate_profiles: updatedProfiles } : v
-      );
-      this.config = { ...this.config, vehicles: nextVehicles };
-    } else {
-      this.config = { ...this.config, climate_profiles: updatedProfiles };
-    }
+    this._setPendingCommand(saveKey, true);
+    this._showToast(`Saving "${profile.name}"...`, "info", 15000);
 
     try {
-      const storageId = vehCfg.entity || vehCfg.key || "vehicle";
-      localStorage.setItem(
-        `pvc_profiles_${storageId}`,
-        JSON.stringify(updatedProfiles)
-      );
-    } catch (e) {}
+      profile.temp = st.temp;
+      profile.duration = st.duration;
+      profile.defrost = st.defrost;
+      profile.heating = st.heating;
+      profile.steering_wheel = st.wheel;
+      profile.seats = { ...(st.seats || { fl: 0, fr: 0, rl: 0, rr: 0 }) };
 
-    const successMsg = `Saved settings to "${profile.name}"`;
-    try {
-      sessionStorage.setItem(this._getStorageKey("pvc_view"), this._currentView);
-      sessionStorage.setItem(
-        this._getStorageKey("pvc_profile", vehCfg.key),
-        st.selectedProfileId
-      );
-      sessionStorage.setItem(this._getStorageKey("pvc_toast"), successMsg);
-    } catch (e) {}
+      const updatedProfiles = JSON.parse(JSON.stringify(profiles));
+      if (vehCfg._isMultiItem && Array.isArray(this.config?.vehicles)) {
+        const nextVehicles = this.config.vehicles.map((v, i) =>
+          i === vehCfg._index ? { ...v, climate_profiles: updatedProfiles } : v
+        );
+        this.config = { ...this.config, vehicles: nextVehicles };
+      } else {
+        this.config = { ...this.config, climate_profiles: updatedProfiles };
+      }
 
-    let saved = false;
-    try {
-      saved = await this._saveConfigToLovelace(vehCfg, updatedProfiles);
-    } catch (e) {
-      console.warn("Could not save to Lovelace dashboard config:", e);
-    }
-
-    if (saved) {
-      this._showToast(successMsg);
-    } else {
       try {
-        sessionStorage.removeItem(this._getStorageKey("pvc_toast"));
+        const storageId = vehCfg.entity || vehCfg.key || "vehicle";
+        localStorage.setItem(
+          `pvc_profiles_${storageId}`,
+          JSON.stringify(updatedProfiles)
+        );
       } catch (e) {}
-      this._showToast(`Saved "${profile.name}" (local)`);
+
+      const successMsg = `Saved settings to "${profile.name}"`;
+      try {
+        sessionStorage.setItem(this._getStorageKey("pvc_view"), this._currentView);
+        sessionStorage.setItem(
+          this._getStorageKey("pvc_profile", vehCfg.key),
+          st.selectedProfileId
+        );
+        sessionStorage.setItem(this._getStorageKey("pvc_toast"), successMsg);
+      } catch (e) {}
+
+      let saved = false;
+      try {
+        saved = await this._saveConfigToLovelace(vehCfg, updatedProfiles);
+      } catch (e) {
+        console.warn("Could not save to Lovelace dashboard config:", e);
+      }
+
+      if (saved) {
+        this._showToast(successMsg, "success");
+      } else {
+        try {
+          sessionStorage.removeItem(this._getStorageKey("pvc_toast"));
+        } catch (e) {}
+        this._showToast(`Saved "${profile.name}" (local)`, "success");
+      }
+    } finally {
+      this._setPendingCommand(saveKey, false);
     }
   }
 
@@ -2616,69 +2736,128 @@ class PassableVehicleCard extends LitElement {
     return true;
   }
 
-  _startPostClimateCountdown(vehCfg) {
+  _startPostClimateCountdown(vehCfg, action = "start") {
+    this._clearClimateConfirming(vehCfg.key);
     let seconds = 20;
-    if (this._countdownTimer) clearInterval(this._countdownTimer);
-    this._countdownTimer = setInterval(() => {
+    this._climateConfirming = {
+      ...(this._climateConfirming || {}),
+      [vehCfg.key]: { action, secondsLeft: seconds },
+    };
+    this._countdownTimers[vehCfg.key] = setInterval(() => {
       seconds -= 1;
       if (seconds <= 0) {
-        clearInterval(this._countdownTimer);
-        this._countdownTimer = null;
+        this._clearClimateConfirming(vehCfg.key);
         this._forceUpdate(vehCfg, this._discoverEntities(vehCfg));
+      } else {
+        this._climateConfirming = {
+          ...(this._climateConfirming || {}),
+          [vehCfg.key]: { action, secondsLeft: seconds },
+        };
       }
     }, 1000);
   }
 
-  _forceUpdate(vehCfg, entities, ev = null) {
+  async _forceUpdate(vehCfg, entities, ev = null) {
     if (ev) ev.stopPropagation();
+    const key = `${vehCfg.key}:refresh`;
+    if (this._isCommandPending(key)) return;
+
     this._fireHaptic("light");
     const deviceId = this._getDeviceId(vehCfg);
-    if (vehCfg.force_update_service) {
-      const [domain, service] = vehCfg.force_update_service.split(".");
-      this.hass.callService(domain, service, deviceId ? { device_id: deviceId } : {});
-      this._showToast("Force Update Sent");
-    } else if (this.hass.services?.kia_uvo?.force_update) {
-      this.hass.callService(
-        "kia_uvo",
-        "force_update",
-        deviceId ? { device_id: deviceId } : {}
-      );
-      this._showToast("Vehicle Status Refreshed");
-    } else if (entities?.force_refresh) {
-      this.hass.callService("button", "press", {
-        entity_id: entities.force_refresh,
-      });
-      this._showToast("Vehicle Refresh Pressed");
-    } else {
-      this._showToast("No refresh service configured");
+    const hasCustom = Boolean(vehCfg.force_update_service);
+    const hasKiaUvo = Boolean(this.hass.services?.kia_uvo?.force_update);
+    const hasButton = Boolean(entities?.force_refresh);
+
+    if (!hasCustom && !hasKiaUvo && !hasButton) {
+      this._showToast("No refresh service configured", "error");
+      return;
+    }
+
+    this._setPendingCommand(key, true);
+    this._showToast("Refreshing vehicle status...", "info", 30000);
+
+    try {
+      if (hasCustom) {
+        const [domain, service] = vehCfg.force_update_service.split(".");
+        await this.hass.callService(domain, service, deviceId ? { device_id: deviceId } : {});
+        this._showToast("Force Update Sent", "success");
+      } else if (hasKiaUvo) {
+        await this.hass.callService(
+          "kia_uvo",
+          "force_update",
+          deviceId ? { device_id: deviceId } : {}
+        );
+        this._showToast("Vehicle refresh sent", "success");
+      } else {
+        await this.hass.callService("button", "press", {
+          entity_id: entities.force_refresh,
+        });
+        this._showToast("Vehicle Refresh Pressed", "success");
+      }
+    } catch (err) {
+      this._showToast("Error refreshing vehicle: " + (err?.message || err), "error", 4500);
+    } finally {
+      this._setPendingCommand(key, false);
     }
   }
 
-  _handleChargeAction(vehCfg, entities, action, msg) {
+  async _handleChargeAction(vehCfg, entities, action) {
+    const startKey = `${vehCfg.key}:charge_start`;
+    const stopKey = `${vehCfg.key}:charge_stop`;
+    if (this._isCommandPending(startKey) || this._isCommandPending(stopKey)) return;
+
     this._fireHaptic("medium");
     const serviceKey =
       action === "start" ? "start_charge_service" : "stop_charge_service";
     const deviceId = this._getDeviceId(vehCfg);
-    if (vehCfg[serviceKey]) {
-      const [domain, service] = vehCfg[serviceKey].split(".");
-      this.hass.callService(domain, service, deviceId ? { device_id: deviceId } : {});
-      this._showToast(msg);
-    } else if (this.hass.services?.kia_uvo?.[`${action}_charge`]) {
-      this.hass.callService(
-        "kia_uvo",
-        `${action}_charge`,
-        deviceId ? { device_id: deviceId } : {}
+    const hasCustom = Boolean(vehCfg[serviceKey]);
+    const hasKiaUvo = Boolean(this.hass.services?.kia_uvo?.[`${action}_charge`]);
+    const hasSwitch = Boolean(entities?.charging_switch);
+
+    if (!hasCustom && !hasKiaUvo && !hasSwitch) {
+      this._showToast(`No charge ${action} service configured`, "error");
+      return;
+    }
+
+    const activeKey = action === "start" ? startKey : stopKey;
+    this._setPendingCommand(activeKey, true);
+    this._showToast(
+      action === "start"
+        ? "Sending Start Charging command..."
+        : "Sending Stop Charging command...",
+      "info",
+      30000
+    );
+
+    try {
+      if (hasCustom) {
+        const [domain, service] = vehCfg[serviceKey].split(".");
+        await this.hass.callService(domain, service, deviceId ? { device_id: deviceId } : {});
+      } else if (hasKiaUvo) {
+        await this.hass.callService(
+          "kia_uvo",
+          `${action}_charge`,
+          deviceId ? { device_id: deviceId } : {}
+        );
+      } else {
+        await this.hass.callService(
+          "switch",
+          action === "start" ? "turn_on" : "turn_off",
+          { entity_id: entities.charging_switch }
+        );
+      }
+      this._showToast(
+        action === "start" ? "Charge start command sent" : "Charge stop command sent",
+        "success"
       );
-      this._showToast(msg);
-    } else if (entities?.charging_switch) {
-      this.hass.callService(
-        "switch",
-        action === "start" ? "turn_on" : "turn_off",
-        { entity_id: entities.charging_switch }
+    } catch (err) {
+      this._showToast(
+        `Error ${action === "start" ? "starting" : "stopping"} charge: ${err?.message || err}`,
+        "error",
+        4500
       );
-      this._showToast(msg);
-    } else {
-      this._showToast(`No charge ${action} service configured`);
+    } finally {
+      this._setPendingCommand(activeKey, false);
     }
   }
 
@@ -2756,19 +2935,24 @@ class PassableVehicleCard extends LitElement {
             ? html`<span class="summary-updated-text">${primary.relativeTime}</span>`
             : ""}
           ${showQuickLock
-            ? html`
-                <button
-                  type="button"
-                  class="strip-circle-btn ${primary.isLocked ? "locked" : "unlocked"}"
-                  @click=${(e) => this._toggleLock(primary.entities.lock, e)}
-                  title="${primary.isLocked ? "Locked — tap to unlock" : "Unlocked — tap to lock"}"
-                >
-                  <ha-icon
-                    icon="${primary.isLocked ? "mdi:lock" : "mdi:lock-open-variant"}"
-                    style="--mdc-icon-size:15px;"
-                  ></ha-icon>
-                </button>
-              `
+            ? (() => {
+                const lockPending = this._pendingCommands?.[`lock:${primary.entities.lock}`];
+                return html`
+                  <button
+                    type="button"
+                    class="strip-circle-btn ${primary.isLocked ? "locked" : "unlocked"} ${lockPending ? "is-pending" : ""}"
+                    ?disabled=${Boolean(lockPending)}
+                    @click=${(e) => this._toggleLock(primary.entities.lock, e)}
+                    title="${lockPending ? (lockPending === "lock" ? "Sending lock command..." : "Sending unlock command...") : (primary.isLocked ? "Locked — tap to unlock" : "Unlocked — tap to lock")}"
+                  >
+                    <ha-icon
+                      icon="${lockPending ? "mdi:loading" : (primary.isLocked ? "mdi:lock" : "mdi:lock-open-variant")}"
+                      class="${lockPending ? "spin-fast" : ""}"
+                      style="--mdc-icon-size:15px;"
+                    ></ha-icon>
+                  </button>
+                `;
+              })()
             : ""}
           <button
             type="button"
@@ -3172,19 +3356,32 @@ class PassableVehicleCard extends LitElement {
       <div class="vehicle-footer-strip">
         <div class="footer-chips">
           ${primary.hasLock
-            ? html`
-                <button
-                  type="button"
-                  class="footer-chip ${primary.isLocked ? "" : "warning"}"
-                  @click=${(e) => this._toggleLock(primary.entities.lock, e)}
-                >
-                  <ha-icon
-                    icon="${primary.isLocked ? "mdi:lock" : "mdi:lock-open-variant"}"
-                    style="--mdc-icon-size:13px;"
-                  ></ha-icon>
-                  <span>${primary.isLocked ? "Locked" : "Unlocked"}</span>
-                </button>
-              `
+            ? (() => {
+                const lockPending = this._pendingCommands?.[`lock:${primary.entities.lock}`];
+                return html`
+                  <button
+                    type="button"
+                    class="footer-chip ${primary.isLocked ? "" : "warning"} ${lockPending ? "is-pending" : ""}"
+                    ?disabled=${Boolean(lockPending)}
+                    @click=${(e) => this._toggleLock(primary.entities.lock, e)}
+                  >
+                    <ha-icon
+                      icon="${lockPending ? "mdi:loading" : (primary.isLocked ? "mdi:lock" : "mdi:lock-open-variant")}"
+                      class="${lockPending ? "spin-fast" : ""}"
+                      style="--mdc-icon-size:13px;"
+                    ></ha-icon>
+                    <span>
+                      ${lockPending === "lock"
+                        ? "Locking..."
+                        : lockPending === "unlock"
+                        ? "Unlocking..."
+                        : primary.isLocked
+                        ? "Locked"
+                        : "Unlocked"}
+                    </span>
+                  </button>
+                `;
+              })()
             : ""}
           <button
             type="button"
@@ -3347,31 +3544,45 @@ class PassableVehicleCard extends LitElement {
             : ""}
 
           ${snap.hasLock
-            ? html`
-                <button
-                  type="button"
-                  class="overlay-icon top-right"
-                  @click=${(e) => this._toggleLock(entities.lock, e)}
-                  title="${snap.isLocked ? "Unlock Vehicle" : "Lock Vehicle"}"
-                >
-                  <ha-ripple></ha-ripple>
-                  <ha-icon
-                    icon="${snap.isLocked ? "mdi:lock" : "mdi:lock-open-variant"}"
-                    style="color: ${snap.isLocked ? "var(--m3-good)" : "var(--m3-danger)"};"
-                  ></ha-icon>
-                </button>
-              `
+            ? (() => {
+                const lockPending = this._pendingCommands?.[`lock:${entities.lock}`];
+                return html`
+                  <button
+                    type="button"
+                    class="overlay-icon top-right ${lockPending ? "is-pending" : ""}"
+                    ?disabled=${Boolean(lockPending)}
+                    @click=${(e) => this._toggleLock(entities.lock, e)}
+                    title="${lockPending ? (lockPending === "lock" ? "Sending lock command..." : "Sending unlock command...") : (snap.isLocked ? "Unlock Vehicle" : "Lock Vehicle")}"
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon
+                      icon="${lockPending ? "mdi:loading" : (snap.isLocked ? "mdi:lock" : "mdi:lock-open-variant")}"
+                      class="${lockPending ? "spin-fast" : ""}"
+                      style="color: ${lockPending ? "var(--m3-info)" : (snap.isLocked ? "var(--m3-good)" : "var(--m3-danger)")};"
+                    ></ha-icon>
+                  </button>
+                `;
+              })()
             : ""}
 
-          <button
-            type="button"
-            class="overlay-icon bottom-right"
-            @click=${(e) => this._forceUpdate(vehCfg, entities, e)}
-            title="Refresh Vehicle Status"
-          >
-            <ha-ripple></ha-ripple>
-            <ha-icon icon="mdi:refresh"></ha-icon>
-          </button>
+          ${(() => {
+            const isRefreshing = this._isCommandPending(`${vehCfg.key}:refresh`);
+            return html`
+              <button
+                type="button"
+                class="overlay-icon bottom-right ${isRefreshing ? "is-pending" : ""}"
+                ?disabled=${isRefreshing}
+                @click=${(e) => this._forceUpdate(vehCfg, entities, e)}
+                title="${isRefreshing ? "Refreshing Vehicle Status..." : "Refresh Vehicle Status"}"
+              >
+                <ha-ripple></ha-ripple>
+                <ha-icon
+                  icon="mdi:refresh"
+                  class="${isRefreshing ? "spin-fast" : ""}"
+                ></ha-icon>
+              </button>
+            `;
+          })()}
 
           ${snap.isPlugged
             ? html`
@@ -3690,15 +3901,39 @@ class PassableVehicleCard extends LitElement {
     const st = this._ensureVehicleStaging(vehCfg);
     const profiles = st.profiles || DEFAULT_CLIMATE_PROFILES;
     const tColor = this._getTempColor(st.temp);
+    const isStarting = this._isCommandPending(`${vehCfg.key}:climate_start`);
+    const isStopping = this._isCommandPending(`${vehCfg.key}:climate_stop`);
+    const isSaving = this._isCommandPending(`${vehCfg.key}:climate_save`);
+    const climateBusy = isStarting || isStopping;
+    const confirmState = this._climateConfirming?.[vehCfg.key];
+    const showConfirming =
+      Boolean(confirmState) &&
+      !(confirmState.action === "start" && snap.isClimateOn) &&
+      !(confirmState.action === "stop" && !snap.isClimateOn);
 
     return html`
       <div class="view-container controls ${this._animDirection}">
         <div class="passable-section-card">
           <div class="passable-section-header">
             <span class="passable-section-title">Driver Presets</span>
-            <span class="zone-inline-chip ${snap.isClimateOn ? "info" : "neutral"}">
-              ${snap.isClimateOn ? `Active · ${snap.climateTemp}°F` : "Climate Off"}
-            </span>
+            ${isStarting
+              ? html`<span class="zone-inline-chip info">
+                  <ha-icon icon="mdi:loading" class="spin-fast" style="--mdc-icon-size:12px;"></ha-icon>
+                  <span>Sending Start...</span>
+                </span>`
+              : isStopping
+              ? html`<span class="zone-inline-chip warning">
+                  <ha-icon icon="mdi:loading" class="spin-fast" style="--mdc-icon-size:12px;"></ha-icon>
+                  <span>Sending Stop...</span>
+                </span>`
+              : showConfirming
+              ? html`<span class="zone-inline-chip info">
+                  <ha-icon icon="mdi:fan" class="spin-icon" style="--mdc-icon-size:12px;"></ha-icon>
+                  <span>Confirming (${confirmState.secondsLeft}s)...</span>
+                </span>`
+              : html`<span class="zone-inline-chip ${snap.isClimateOn ? "info" : "neutral"}">
+                  ${snap.isClimateOn ? `Active · ${snap.climateTemp}°F` : "Climate Off"}
+                </span>`}
           </div>
           <div class="profile-selector">
             ${profiles.map(
@@ -3789,28 +4024,38 @@ class PassableVehicleCard extends LitElement {
         <div class="action-buttons">
           <button
             type="button"
-            class="action-btn start"
+            class="action-btn start ${isStarting ? "is-pending" : ""}"
+            ?disabled=${climateBusy}
             @click=${() => this._handleClimateStart(vehCfg, entities)}
           >
             <ha-ripple></ha-ripple>
-            <ha-icon icon="mdi:fan"></ha-icon> Start Climate
+            ${isStarting
+              ? html`<ha-icon icon="mdi:loading" class="spin-fast"></ha-icon> Sending...`
+              : html`<ha-icon icon="mdi:fan"></ha-icon> Start Climate`}
           </button>
           <button
             type="button"
-            class="action-btn stop"
+            class="action-btn stop ${isStopping ? "is-pending" : ""}"
+            ?disabled=${climateBusy}
             @click=${() => this._handleClimateStop(vehCfg, entities)}
           >
             <ha-ripple></ha-ripple>
-            <ha-icon icon="mdi:stop"></ha-icon> Stop
+            ${isStopping
+              ? html`<ha-icon icon="mdi:loading" class="spin-fast"></ha-icon> Stopping...`
+              : html`<ha-icon icon="mdi:stop"></ha-icon> Stop`}
           </button>
           <button
             type="button"
-            class="action-btn save"
+            class="action-btn save ${isSaving ? "is-pending" : ""}"
+            ?disabled=${isSaving}
             title="Save current settings to active profile"
             @click=${() => this._saveCurrentToProfile(vehCfg)}
           >
             <ha-ripple></ha-ripple>
-            <ha-icon icon="mdi:content-save"></ha-icon>
+            <ha-icon
+              icon="${isSaving ? "mdi:loading" : "mdi:content-save"}"
+              class="${isSaving ? "spin-fast" : ""}"
+            ></ha-icon>
           </button>
         </div>
       </div>
@@ -4019,38 +4264,37 @@ class PassableVehicleCard extends LitElement {
           : ""}
 
         ${!isIce
-          ? html`
-              <div class="action-buttons">
-                <button
-                  type="button"
-                  class="action-btn start"
-                  @click=${() =>
-                    this._handleChargeAction(
-                      vehCfg,
-                      entities,
-                      "start",
-                      "Charge Started"
-                    )}
-                >
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:lightning-bolt"></ha-icon> Start Charging
-                </button>
-                <button
-                  type="button"
-                  class="action-btn stop"
-                  @click=${() =>
-                    this._handleChargeAction(
-                      vehCfg,
-                      entities,
-                      "stop",
-                      "Charge Stopped"
-                    )}
-                >
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:stop"></ha-icon> Stop Charging
-                </button>
-              </div>
-            `
+          ? (() => {
+              const isChargeStarting = this._isCommandPending(`${vehCfg.key}:charge_start`);
+              const isChargeStopping = this._isCommandPending(`${vehCfg.key}:charge_stop`);
+              const chargeBusy = isChargeStarting || isChargeStopping;
+              return html`
+                <div class="action-buttons">
+                  <button
+                    type="button"
+                    class="action-btn start ${isChargeStarting ? "is-pending" : ""}"
+                    ?disabled=${chargeBusy}
+                    @click=${() => this._handleChargeAction(vehCfg, entities, "start")}
+                  >
+                    <ha-ripple></ha-ripple>
+                    ${isChargeStarting
+                      ? html`<ha-icon icon="mdi:loading" class="spin-fast"></ha-icon> Starting...`
+                      : html`<ha-icon icon="mdi:lightning-bolt"></ha-icon> Start Charging`}
+                  </button>
+                  <button
+                    type="button"
+                    class="action-btn stop ${isChargeStopping ? "is-pending" : ""}"
+                    ?disabled=${chargeBusy}
+                    @click=${() => this._handleChargeAction(vehCfg, entities, "stop")}
+                  >
+                    <ha-ripple></ha-ripple>
+                    ${isChargeStopping
+                      ? html`<ha-icon icon="mdi:loading" class="spin-fast"></ha-icon> Stopping...`
+                      : html`<ha-icon icon="mdi:stop"></ha-icon> Stop Charging`}
+                  </button>
+                </div>
+              `;
+            })()
           : ""}
       </div>
     `;
@@ -4076,11 +4320,18 @@ class PassableVehicleCard extends LitElement {
         ? Math.max(0, Math.min(100, ((val - entityMin) / (entityMax - entityMin)) * 100))
         : 0;
 
+    const isLimitPending = this._isCommandPending(`limit:${entityId}`);
+
     return html`
       <div class="slider-control">
         <div class="slider-header">
           <span class="slider-label">${label}</span>
-          <span class="slider-value">${val}${unit}</span>
+          <span class="slider-value-wrap">
+            ${isLimitPending
+              ? html`<ha-icon icon="mdi:loading" class="spin-fast" style="--mdc-icon-size:13px; color:var(--m3-primary);"></ha-icon>`
+              : ""}
+            <span class="slider-value">${val}${unit}</span>
+          </span>
         </div>
         <div class="p-slider-wrap">
           <div class="p-slider-track">
@@ -4103,10 +4354,11 @@ class PassableVehicleCard extends LitElement {
             }}
             @change=${(e) => {
               const next = parseFloat(e.target.value);
-              const nextMap = { ...(this._stagedLimits || {}) };
-              delete nextMap[entityId];
-              this._stagedLimits = nextMap;
-              this._setLimitValue(entityId, next, unit);
+              this._setLimitValue(entityId, next, unit, () => {
+                const nextMap = { ...(this._stagedLimits || {}) };
+                delete nextMap[entityId];
+                this._stagedLimits = nextMap;
+              });
             }}
           />
         </div>
@@ -4131,20 +4383,26 @@ class PassableVehicleCard extends LitElement {
         stateObj.attributes?.options?.length > 0
           ? stateObj.attributes.options
           : ["6A", "16A", "24A", "32A", "40A", "48A"];
+      const pendingOpt = this._pendingCommands?.[`select:${entityId}`];
       return html`
         <div class="current-selector">
           ${options.map((opt) => {
             const num = parseFloat(opt) || 0;
             const kw = num > 0 ? ((num * voltage) / 1000).toFixed(1) : null;
             const isActive = stateObj.state === opt;
+            const isOptPending = pendingOpt === opt;
             return html`
               <button
                 type="button"
-                class="profile-chip ${isActive ? "active" : ""}"
+                class="profile-chip ${isActive ? "active" : ""} ${isOptPending ? "is-pending" : ""}"
+                ?disabled=${Boolean(pendingOpt)}
                 title=${kw ? `~${kw} kW` : ""}
                 @click=${() => this._setInputSelect(entityId, opt)}
               >
                 <ha-ripple></ha-ripple>
+                ${isOptPending
+                  ? html`<ha-icon icon="mdi:loading" class="spin-fast" style="--mdc-icon-size:13px;"></ha-icon>`
+                  : ""}
                 ${opt}${kw ? html`<span class="chip-kw"> (~${kw} kW)</span>` : ""}
               </button>
             `;
@@ -4168,11 +4426,18 @@ class PassableVehicleCard extends LitElement {
     const pct =
       max > min ? Math.max(0, Math.min(100, ((currentVal - min) / (max - min)) * 100)) : 0;
 
+    const isLimitPending = this._isCommandPending(`limit:${entityId}`);
+
     return html`
       <div class="slider-control">
         <div class="slider-header">
           <span class="slider-label">Current Limit</span>
-          <span class="zone-inline-chip info">${currentVal}${unit} · ~${kw} kW</span>
+          <span class="slider-value-wrap">
+            ${isLimitPending
+              ? html`<ha-icon icon="mdi:loading" class="spin-fast" style="--mdc-icon-size:13px; color:var(--m3-primary);"></ha-icon>`
+              : ""}
+            <span class="zone-inline-chip info">${currentVal}${unit} · ~${kw} kW</span>
+          </span>
         </div>
         <div class="p-slider-wrap">
           <div class="p-slider-track">
@@ -4192,8 +4457,9 @@ class PassableVehicleCard extends LitElement {
             }}
             @change=${(e) => {
               const val = parseFloat(e.target.value);
-              this._stagedEvseCurrent = null;
-              this._setLimitValue(entityId, val, unit);
+              this._setLimitValue(entityId, val, unit, () => {
+                this._stagedEvseCurrent = null;
+              });
             }}
           />
         </div>
@@ -4212,18 +4478,24 @@ class PassableVehicleCard extends LitElement {
         ? stateObj.attributes.options
         : ["60%", "90%", "100%"];
     const current = stateObj?.state;
-    return options.map(
-      (opt) => html`
+    const pendingOpt = this._pendingCommands?.[`select:${entityId}`];
+    return options.map((opt) => {
+      const isOptPending = pendingOpt === opt;
+      return html`
         <button
           type="button"
-          class="profile-chip ${current === opt ? "active" : ""}"
+          class="profile-chip ${current === opt ? "active" : ""} ${isOptPending ? "is-pending" : ""}"
+          ?disabled=${Boolean(pendingOpt)}
           @click=${() => this._setInputSelect(entityId, opt)}
         >
           <ha-ripple></ha-ripple>
+          ${isOptPending
+            ? html`<ha-icon icon="mdi:loading" class="spin-fast" style="--mdc-icon-size:13px;"></ha-icon>`
+            : ""}
           ${opt}
         </button>
-      `
-    );
+      `;
+    });
   }
 
   _renderHealthTab(snap) {
@@ -4365,14 +4637,24 @@ class PassableVehicleCard extends LitElement {
             : html`<div class="empty-hint">No diagnostic sensors discovered.</div>`}
         </div>
 
-        <button
-          type="button"
-          class="refresh-full-btn"
-          @click=${(e) => this._forceUpdate(vehCfg, entities, e)}
-        >
-          <ha-icon icon="mdi:refresh" style="--mdc-icon-size:16px;"></ha-icon>
-          <span>Force Vehicle Cloud Refresh</span>
-        </button>
+        ${(() => {
+          const isRefreshing = this._isCommandPending(`${vehCfg.key}:refresh`);
+          return html`
+            <button
+              type="button"
+              class="refresh-full-btn ${isRefreshing ? "is-pending" : ""}"
+              ?disabled=${isRefreshing}
+              @click=${(e) => this._forceUpdate(vehCfg, entities, e)}
+            >
+              <ha-icon
+                icon="mdi:refresh"
+                class="${isRefreshing ? "spin-fast" : ""}"
+                style="--mdc-icon-size:16px;"
+              ></ha-icon>
+              <span>${isRefreshing ? "Refreshing Vehicle Status..." : "Force Vehicle Cloud Refresh"}</span>
+            </button>
+          `;
+        })()}
       </div>
     `;
   }
@@ -4457,22 +4739,35 @@ class PassableVehicleCard extends LitElement {
             </div>
 
             ${snap.hasLock
-              ? html`
-                  <div class="popup-header-actions">
-                    <button
-                      type="button"
-                      class="zone-inline-chip clickable ${snap.isLocked ? "neutral" : "warning"}"
-                      @click=${(e) => this._toggleLock(entities.lock, e)}
-                    >
-                      <ha-ripple></ha-ripple>
-                      <ha-icon
-                        icon="${snap.isLocked ? "mdi:lock" : "mdi:lock-open-variant"}"
-                        style="--mdc-icon-size:13px;"
-                      ></ha-icon>
-                      <span>${snap.isLocked ? "Locked" : "Unlock"}</span>
-                    </button>
-                  </div>
-                `
+              ? (() => {
+                  const lockPending = this._pendingCommands?.[`lock:${entities.lock}`];
+                  return html`
+                    <div class="popup-header-actions">
+                      <button
+                        type="button"
+                        class="zone-inline-chip clickable ${snap.isLocked ? "neutral" : "warning"} ${lockPending ? "is-pending" : ""}"
+                        ?disabled=${Boolean(lockPending)}
+                        @click=${(e) => this._toggleLock(entities.lock, e)}
+                      >
+                        <ha-ripple></ha-ripple>
+                        <ha-icon
+                          icon="${lockPending ? "mdi:loading" : (snap.isLocked ? "mdi:lock" : "mdi:lock-open-variant")}"
+                          class="${lockPending ? "spin-fast" : ""}"
+                          style="--mdc-icon-size:13px;"
+                        ></ha-icon>
+                        <span>
+                          ${lockPending === "lock"
+                            ? "Locking..."
+                            : lockPending === "unlock"
+                            ? "Unlocking..."
+                            : snap.isLocked
+                            ? "Locked"
+                            : "Unlock"}
+                        </span>
+                      </button>
+                    </div>
+                  `;
+                })()
               : ""}
           </div>
 
@@ -4547,13 +4842,16 @@ class PassableVehicleCard extends LitElement {
         ? `${snapshots.length} Vehicles • ${activeSnap.statusLabel}`
         : `${activeSnap.batteryLevel}% • ${activeSnap.rangeVal} ${activeSnap.rangeUnit} • ${activeSnap.statusLabel}`);
 
+    const toastTone = this._toastTone || "success";
+    const toastIcon =
+      toastTone === "info"
+        ? "mdi:loading"
+        : toastTone === "error"
+        ? "mdi:alert-circle"
+        : "mdi:check-circle";
+
     return html`
       <ha-card>
-        <div class="toast ${this._toastMsg ? "show" : ""}">
-          <ha-icon icon="mdi:check-circle" style="--mdc-icon-size:16px;"></ha-icon>
-          <span>${this._toastMsg}</span>
-        </div>
-
         ${c.show_header !== false
           ? html`
               <div class="header">
@@ -4652,6 +4950,19 @@ class PassableVehicleCard extends LitElement {
             `}
 
         ${this._renderModal(snapshots)}
+
+        <div
+          class="toast tone-${toastTone} ${this._toastMsg ? "show" : ""}"
+          role="status"
+          aria-live="polite"
+        >
+          <ha-icon
+            icon="${toastIcon}"
+            class="${toastTone === "info" ? "spin-fast" : ""}"
+            style="--mdc-icon-size:16px;"
+          ></ha-icon>
+          <span>${this._toastMsg}</span>
+        </div>
       </ha-card>
     `;
   }
@@ -4760,7 +5071,7 @@ class PassableVehicleCard extends LitElement {
         pointer-events: none;
         opacity: 0;
         transition: opacity var(--m3-effects-default), transform var(--m3-spatial-fast);
-        z-index: 10001;
+        z-index: 10005;
         display: flex;
         align-items: center;
         gap: 8px;
@@ -4770,6 +5081,19 @@ class PassableVehicleCard extends LitElement {
       .toast.show {
         opacity: 1;
         transform: translateX(-50%) translateY(0);
+      }
+      .toast.tone-info ha-icon {
+        color: var(--m3-info);
+      }
+      .toast.tone-success ha-icon {
+        color: var(--m3-good);
+      }
+      .toast.tone-error {
+        background: var(--m3-error);
+        color: var(--m3-on-primary);
+      }
+      .toast.tone-error ha-icon {
+        color: var(--m3-on-primary);
       }
 
       /* HEADER */
@@ -5679,6 +6003,10 @@ class PassableVehicleCard extends LitElement {
       }
       .spin-icon {
         animation: spin-slow 2.5s linear infinite;
+        display: inline-flex;
+      }
+      .spin-fast {
+        animation: spin-slow 0.85s linear infinite;
         display: inline-flex;
       }
       @keyframes gentle-pulse {
@@ -6834,6 +7162,11 @@ class PassableVehicleCard extends LitElement {
         font-weight: 700;
         color: var(--m3-on-surface);
       }
+      .slider-value-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
       .slider-value {
         color: var(--m3-primary);
         font-variant-numeric: tabular-nums;
@@ -7068,9 +7401,29 @@ class PassableVehicleCard extends LitElement {
       .action-btn ha-icon {
         --mdc-icon-size: 16px;
       }
-      .action-btn:active {
+      .action-btn:active:not(:disabled) {
         border-radius: var(--m3-radius-md);
         transform: scale(0.97);
+      }
+      .action-btn:disabled,
+      .refresh-full-btn:disabled,
+      .overlay-icon:disabled,
+      .strip-circle-btn:disabled,
+      .footer-chip:disabled,
+      .profile-chip:disabled,
+      .zone-inline-chip:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .action-btn.is-pending,
+      .refresh-full-btn.is-pending,
+      .overlay-icon.is-pending,
+      .strip-circle-btn.is-pending,
+      .footer-chip.is-pending,
+      .profile-chip.is-pending,
+      .zone-inline-chip.is-pending {
+        opacity: 0.9;
+        cursor: wait;
       }
       .action-btn.start {
         background: var(--m3-primary);
