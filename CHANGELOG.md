@@ -5,6 +5,11 @@ All notable changes to **Passable Vehicle Card** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.1] - 2026-12-14
+
+### Fixed
+- **Summary Tile Layout Cleanup**: Removed stray duplicate efficiency mini-cards accidentally rendered inside `.vehicle-zone-title-row` and `.vehicle-zone-subtitle`, ensuring the `mi/kWh` tile appears solely inside the expandable `.vehicle-telemetry-tray`.
+
 ## [2.7.0] - 2026-12-14
 
 ### Added

@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.7.0
+ * Version: 2.7.1
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -11,7 +11,7 @@
  * interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.7.0";
+const CARD_VERSION = "2.7.1";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -4274,40 +4274,6 @@ class PassableVehicleCard extends LitElement {
                         : ""}
                     `
                   : ""}
-                ${entities.odometer && entities.evse_energy && vehCfg.fuel_type !== "ice"
-                  ? (() => {
-                      const cacheKey = `${vehCfg.key}::month`;
-                      const mStats = this._statsCache?.[cacheKey];
-                      const inFlight = this._statsInFlight?.has(cacheKey);
-                      const effPrimary = mStats?.efficiency?.distPerKwh;
-                      const effFallback = mStats?.efficiency?.prevDistPerKwh;
-                      const effShown = effPrimary != null ? effPrimary : effFallback;
-                      const isPrev = effPrimary == null && effFallback != null;
-                      const effUnit = snap.odoUnit === "km" ? "km/kWh" : "mi/kWh";
-                      const tooltip = mStats
-                        ? `${isPrev ? `${mStats.prevLabel}` : "This Month"}: ${
-                            effShown != null ? `${effShown.toFixed(2)} ${effUnit}` : "Collecting data"
-                          } — tap for Vehicle Stats`
-                        : "Monthly wall-to-wheel efficiency — tap for Vehicle Stats";
-                      return html`
-                        <div
-                          class="telemetry-mini-card"
-                          @click=${(e) => this._handleStatsButtonClick(snap.idx, "efficiency", e)}
-                          title="${tooltip}"
-                        >
-                          <ha-ripple></ha-ripple>
-                          <span class="t-mini-label">${effUnit}</span>
-                          <span class="t-mini-val ${effShown != null ? "tone-accent" : ""}">
-                            ${effShown != null
-                              ? effShown.toFixed(1)
-                              : inFlight
-                              ? "…"
-                              : "--"}
-                          </span>
-                        </div>
-                      `;
-                    })()
-                  : ""}
               </div>
 
               <div class="vehicle-zone-subtitle">
@@ -4337,40 +4303,6 @@ class PassableVehicleCard extends LitElement {
                         ></ha-icon>
                       </button>
                     `
-                  : ""}
-                ${entities.odometer && entities.evse_energy && vehCfg.fuel_type !== "ice"
-                  ? (() => {
-                      const cacheKey = `${vehCfg.key}::month`;
-                      const mStats = this._statsCache?.[cacheKey];
-                      const inFlight = this._statsInFlight?.has(cacheKey);
-                      const effPrimary = mStats?.efficiency?.distPerKwh;
-                      const effFallback = mStats?.efficiency?.prevDistPerKwh;
-                      const effShown = effPrimary != null ? effPrimary : effFallback;
-                      const isPrev = effPrimary == null && effFallback != null;
-                      const effUnit = snap.odoUnit === "km" ? "km/kWh" : "mi/kWh";
-                      const tooltip = mStats
-                        ? `${isPrev ? `${mStats.prevLabel}` : "This Month"}: ${
-                            effShown != null ? `${effShown.toFixed(2)} ${effUnit}` : "Collecting data"
-                          } — tap for Vehicle Stats`
-                        : "Monthly wall-to-wheel efficiency — tap for Vehicle Stats";
-                      return html`
-                        <div
-                          class="telemetry-mini-card"
-                          @click=${(e) => this._handleStatsButtonClick(snap.idx, "efficiency", e)}
-                          title="${tooltip}"
-                        >
-                          <ha-ripple></ha-ripple>
-                          <span class="t-mini-label">${effUnit}</span>
-                          <span class="t-mini-val ${effShown != null ? "tone-accent" : ""}">
-                            ${effShown != null
-                              ? effShown.toFixed(1)
-                              : inFlight
-                              ? "…"
-                              : "--"}
-                          </span>
-                        </div>
-                      `;
-                    })()
                   : ""}
               </div>
             </div>
