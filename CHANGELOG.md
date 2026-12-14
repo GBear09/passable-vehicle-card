@@ -5,6 +5,19 @@ All notable changes to **Passable Vehicle Card** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-14
+
+### Added
+- **Dedicated Vehicle Stats Popup (Matching HVAC & Lighting)**: Added a `mdi:chart-line` stats button in the top summary strip, card header (when summary strip is hidden or in full mode), and Command Center popup header that opens a dedicated Material 3 Expressive **Vehicle Stats** modal (`show_stats_button: true`, with optional `stats_tap_action` override).
+- **Calendar-Period Long-Term Statistics Engine**: Queries Home Assistant's `recorder/statistics_during_period` WebSocket API on demand across **This Week**, **This Month**, and **This Year** (with prior-period comparison and live current-state top-up), with built-in guards against odometer `sum` adjustments and EVSE `total_increasing` meter reset/spike glitches.
+- **3 Analytics Tabs Inside Vehicle Stats**:
+  - **Driving**: Calendar distance driven, daily average, projected annual mileage, Next Service ETA date (combining `next_service_entity` with driving pace), interactive daily/monthly SVG bar chart, and period comparison bar.
+  - **Charging & Cost**: Home charging energy (auto-scaling `kWh` → `MWh`), estimated charging cost (auto-discovering utility import rate sensors or static `energy_rate`), equivalent gas cost & savings comparison (based on miles driven ÷ `comparison_mpg` × `gas_price_entity` or static `gas_price`), charge days / averages, and interactive energy bar chart.
+  - **Efficiency & Battery**: Wall-to-wheel `mi/kWh` (`km/kWh`) & `Wh/mi` (`Wh/km`), cost per mile vs. gas, interactive estimated 100% full-charge range trend curve, Battery SoC 20–80% comfort band visualization, and 12V aux battery period stats.
+  - **Multi-Vehicle Fleet Aggregation**: Automatically adds an **All Vehicles** switcher pill to sum distance, charging energy, cost, and gas savings across all configured vehicles.
+- **Telemetry Tray Efficiency Tile**: Added a monthly `mi/kWh` (`km/kWh`) mini-card inside the expandable quick-telemetry tray that lazily fetches this month's efficiency on expand and jumps directly to **Vehicle Stats → Efficiency & Battery** on tap.
+- **Smart Auto-Discovery & Visual Editor Controls**: Auto-discovers `evse_energy_entity` (including sibling `*_net_energy` / `*_consumed_energy` derivation from `evse_power_entity`), `energy_rate_entity`, and `gas_price_entity`, with a new **Stats, Energy & Cost Configuration** section in the Visual UI Editor.
+
 ## [2.6.0] - 2026-12-13
 
 ### Added

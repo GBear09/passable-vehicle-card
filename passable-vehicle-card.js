@@ -1,15 +1,17 @@
 /**
  * Passable Vehicle Card
- * Version: 2.6.0
+ * Version: 2.7.0
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
- * Charge/Fuel, Health & Doors) aligned with Passable HVAC and Smart Lighting cards.
+ * Charge/Fuel, Health & Doors) and dedicated Vehicle Stats popup (Driving, Charging & Cost,
+ * Efficiency & Battery) aligned with Passable HVAC and Smart Lighting cards.
  * Supports Hero & Dual-Ring summary layouts, multi-vehicle configurations, optional
- * 24h battery sparkline, direct climate/EVSE controls, interactive Home/Away map, and drag-and-drop image upload.
+ * 24h battery sparkline, calendar-period recorder analytics, direct climate/EVSE controls,
+ * interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.6.0";
+const CARD_VERSION = "2.7.0";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -50,6 +52,12 @@ const VEHICLE_TABS_ICE = [
   { id: "health", label: "Health", icon: "mdi:shield-car" },
 ];
 
+const VEHICLE_STATS_TABS = [
+  { id: "driving", label: "Driving", icon: "mdi:road-variant" },
+  { id: "charging", label: "Charging & Cost", icon: "mdi:lightning-bolt" },
+  { id: "efficiency", label: "Efficiency & Battery", icon: "mdi:battery-heart-variant" },
+];
+
 const PER_VEHICLE_ENTITY_KEYS = [
   "entity",
   "battery_entity",
@@ -61,6 +69,9 @@ const PER_VEHICLE_ENTITY_KEYS = [
   "last_updated_entity",
   "charging_power_entity",
   "evse_power_entity",
+  "evse_energy_entity",
+  "energy_rate_entity",
+  "gas_price_entity",
   "tire_pressure_entity",
   "hood_entity",
   "trunk_entity",
@@ -154,6 +165,14 @@ class PassableVehicleCard extends LitElement {
       _stagedLimits: { state: true },
       _mapExpandedOverrides: { state: true },
       _mapTrailHours: { state: true },
+      _statsModalOpen: { state: true },
+      _statsTab: { state: true },
+      _statsPeriod: { state: true },
+      _statsVehicleScope: { state: true },
+      _statsLoading: { state: true },
+      _statsError: { state: true },
+      _statsCache: { state: true },
+      _statsSelectedBar: { state: true },
     };
   }
 
@@ -170,6 +189,16 @@ class PassableVehicleCard extends LitElement {
     this._expandedTelemetryKeys = {};
     this._historyCache = {};
     this._historyInFlight = new Set();
+    this._statsModalOpen = false;
+    this._statsTab = "driving";
+    this._statsPeriod = "month";
+    this._statsVehicleScope = "all";
+    this._statsLoading = false;
+    this._statsError = null;
+    this._statsCache = {};
+    this._statsInFlight = new Set();
+    this._statsSelectedBar = {};
+    this._closeStatsTimer = null;
     this._stagingByVehicle = {};
     this._stagingRevision = 0;
     this._stagedEvseCurrent = null;
@@ -208,8 +237,12 @@ class PassableVehicleCard extends LitElement {
     this._onOverlayTouchStart = this._onOverlayTouchStart.bind(this);
     this._onOverlayTouchMove = this._onOverlayTouchMove.bind(this);
     this._onKeyDown = (ev) => {
-      if (ev.key === "Escape" && this._modalOpen) {
-        this._closeModal();
+      if (ev.key === "Escape") {
+        if (this._statsModalOpen) {
+          this._closeStatsModal();
+        } else if (this._modalOpen) {
+          this._closeModal();
+        }
       }
     };
   }
@@ -267,6 +300,8 @@ class PassableVehicleCard extends LitElement {
           : defaultShowHeader,
       show_summary_strip: config.show_summary_strip !== false,
       show_footer_strip: config.show_footer_strip !== false,
+      show_stats_button: config.show_stats_button !== false,
+      show_gas_savings: config.show_gas_savings !== false,
       show_sparkline: config.show_sparkline === true,
       sparkline_hours: Number(config.sparkline_hours) || 24,
       auto_expand_map_away: config.auto_expand_map_away !== false,
@@ -335,6 +370,7 @@ class PassableVehicleCard extends LitElement {
     this._countdownTimers = {};
     clearTimeout(this._toastTimer);
     clearTimeout(this._closeModalTimer);
+    clearTimeout(this._closeStatsTimer);
     clearTimeout(this._swipeResetTimer);
     clearTimeout(this._mapResizeTimer);
     clearTimeout(this._mapScrollTimer);
@@ -360,7 +396,7 @@ class PassableVehicleCard extends LitElement {
 
   updated(changedProps) {
     super.updated && super.updated(changedProps);
-    if (this._modalOpen && this.config?.display_mode !== "full") {
+    if ((this._modalOpen && this.config?.display_mode !== "full") || this._statsModalOpen) {
       this._attachOverlayScrollGuard();
     } else {
       this._detachOverlayScrollGuard();
@@ -435,6 +471,12 @@ class PassableVehicleCard extends LitElement {
           show_evse_current: c.show_evse_current,
           range_max: c.range_max,
           sparkline_hours: c.sparkline_hours,
+          energy_rate_entity: c.energy_rate_entity,
+          energy_rate: c.energy_rate,
+          gas_price_entity: c.gas_price_entity,
+          gas_price: c.gas_price,
+          comparison_mpg: c.comparison_mpg,
+          show_gas_savings: c.show_gas_savings,
         };
         const merged = { ...globalDefaults, ...item };
         return {
@@ -659,6 +701,46 @@ class PassableVehicleCard extends LitElement {
           "car_charger_power",
           "wall_charger_power",
           "power",
+        ],
+      },
+      evse_energy: {
+        domains: ["sensor"],
+        shared: true,
+        patterns: [
+          "consumed_energy",
+          "net_energy",
+          "evse_energy",
+          "car_charger_energy",
+          "wall_charger_energy",
+          "charger_energy",
+          "charging_energy",
+          "energy_added",
+        ],
+      },
+      energy_rate: {
+        domains: ["sensor", "input_number", "number"],
+        shared: true,
+        patterns: [
+          "electric_import_rate",
+          "electricity_import_rate",
+          "energy_import_rate",
+          "grid_import_rate",
+          "electricity_rate",
+          "electricity_price",
+          "electric_rate",
+          "kwh_rate",
+          "utility_rate",
+        ],
+      },
+      gas_price: {
+        domains: ["sensor", "input_number", "number"],
+        shared: true,
+        patterns: [
+          "gasoline_price",
+          "regular_gas_price",
+          "unleaded_price",
+          "gas_price",
+          "fuel_price",
         ],
       },
       tire_pressure: {
@@ -919,6 +1001,24 @@ class PassableVehicleCard extends LitElement {
                 (objId.endsWith("_power") || objId.includes("evse"))
               );
             }
+            if (key === "evse_energy") {
+              const isChargerLike =
+                objId.includes("charger") ||
+                objId.includes("evse") ||
+                objId.includes("charging");
+              if (!isChargerLike) return false;
+            }
+            if (key === "energy_rate" || key === "gas_price") {
+              const u = String(
+                this.hass.states[id]?.attributes?.unit_of_measurement || ""
+              ).toLowerCase();
+              if (u.includes("therm") || u.includes("m³") || u.includes("ft³") || u.includes("ccf")) {
+                return false;
+              }
+              if (key === "gas_price" && (objId.includes("natural_gas") || objId.includes("gas_rate"))) {
+                return false;
+              }
+            }
             return objId === pattern || objId.endsWith(`_${pattern}`);
           });
           if (found) break;
@@ -927,6 +1027,30 @@ class PassableVehicleCard extends LitElement {
 
       if (found) {
         discovered[key] = found;
+      }
+    }
+
+    // If evse_energy wasn't explicitly set/found, derive sibling energy sensor from evse_power
+    // (e.g., sensor.span_panel_kia_ev9_power -> sensor.span_panel_kia_ev9_net_energy / _consumed_energy)
+    if (
+      !discovered.evse_energy &&
+      cfg.evse_energy_entity !== "none" &&
+      cfg.evse_energy_entity !== "disabled" &&
+      discovered.evse_power
+    ) {
+      const pwrId = discovered.evse_power;
+      if (pwrId.startsWith("sensor.") && pwrId.endsWith("_power")) {
+        const base = pwrId.slice(0, -6);
+        const candidates = [
+          `${base}_consumed_energy`,
+          `${base}_net_energy`,
+          `${base}_energy`,
+          `${base}_total_energy`,
+        ];
+        const match = candidates.find((cid) => Boolean(this.hass.states[cid]));
+        if (match) {
+          discovered.evse_energy = match;
+        }
       }
     }
 
@@ -1412,6 +1536,927 @@ class PassableVehicleCard extends LitElement {
         `}
       </div>
     `;
+  }
+
+  // =========================================================================
+  // VEHICLE LONG-TERM STATISTICS ENGINE (CALENDAR PERIODS)
+  // =========================================================================
+
+  _getCurrencySymbol() {
+    const cur = String(this.hass?.config?.currency || "USD").toUpperCase();
+    const map = { USD: "$", CAD: "$", AUD: "$", NZD: "$", EUR: "€", GBP: "£", JPY: "¥", CHF: "CHF " };
+    return map[cur] || `${cur} `;
+  }
+
+  _formatCurrency(amount, decimals = 2) {
+    if (amount === null || amount === undefined || isNaN(amount)) return "--";
+    const sym = this._getCurrencySymbol();
+    const absVal = Math.abs(amount);
+    const formatted = absVal.toLocaleString(undefined, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    return amount < 0 ? `-${sym}${formatted}` : `${sym}${formatted}`;
+  }
+
+  _formatEnergyAmount(kwh) {
+    if (kwh === null || kwh === undefined || isNaN(kwh)) return { text: "--", value: "--", unit: "kWh" };
+    if (Math.abs(kwh) >= 1000) {
+      const mwh = kwh / 1000;
+      const val = mwh.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return { text: `${val} MWh`, value: val, unit: "MWh" };
+    }
+    const decimals = Math.abs(kwh) >= 100 ? 0 : 1;
+    const val = kwh.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    return { text: `${val} kWh`, value: val, unit: "kWh" };
+  }
+
+  _getEnergyScaleToKwh(entityId) {
+    const rawUnit = String(this.hass?.states?.[entityId]?.attributes?.unit_of_measurement || "kWh")
+      .trim()
+      .toLowerCase();
+    if (rawUnit === "wh") return 0.001;
+    if (rawUnit === "mwh") return 1000;
+    if (rawUnit === "gwh") return 1000000;
+    return 1;
+  }
+
+  _resolveEnergyRate(vehCfg, entities) {
+    const rateId = entities?.energy_rate;
+    if (rateId && this.hass?.states?.[rateId]) {
+      const val = parseFloat(this.hass.states[rateId].state);
+      if (!isNaN(val) && val > 0) {
+        return {
+          rate: val,
+          source: "entity",
+          entityId: rateId,
+          label: this.hass.states[rateId].attributes?.friendly_name || rateId,
+        };
+      }
+    }
+    const cfgRate = parseFloat(vehCfg?.energy_rate ?? this.config?.energy_rate);
+    if (!isNaN(cfgRate) && cfgRate > 0) {
+      return { rate: cfgRate, source: "config", entityId: null, label: "Configured rate" };
+    }
+    return { rate: null, source: null, entityId: null, label: null };
+  }
+
+  _resolveGasComparison(vehCfg, entities) {
+    const showGas = (vehCfg?.show_gas_savings ?? this.config?.show_gas_savings) !== false;
+    const rawMpg = vehCfg?.comparison_mpg ?? this.config?.comparison_mpg;
+    const mpgVal = parseFloat(rawMpg);
+    const comparisonMpg = !isNaN(mpgVal) && mpgVal > 0 ? mpgVal : 25;
+
+    if (!showGas) {
+      return { enabled: false, price: null, source: null, entityId: null, comparisonMpg };
+    }
+
+    const gasId = entities?.gas_price;
+    if (gasId && this.hass?.states?.[gasId]) {
+      const val = parseFloat(this.hass.states[gasId].state);
+      if (!isNaN(val) && val > 0) {
+        return {
+          enabled: true,
+          price: val,
+          source: "entity",
+          entityId: gasId,
+          label: this.hass.states[gasId].attributes?.friendly_name || gasId,
+          comparisonMpg,
+        };
+      }
+    }
+
+    const rawCfgPrice = vehCfg?.gas_price ?? this.config?.gas_price;
+    if (rawCfgPrice !== undefined && rawCfgPrice !== "" && rawCfgPrice !== null) {
+      const cfgPrice = parseFloat(rawCfgPrice);
+      if (!isNaN(cfgPrice) && cfgPrice <= 0) {
+        return { enabled: false, price: null, source: null, entityId: null, comparisonMpg };
+      }
+      if (!isNaN(cfgPrice) && cfgPrice > 0) {
+        return {
+          enabled: true,
+          price: cfgPrice,
+          source: "config",
+          entityId: null,
+          label: "Manual price",
+          comparisonMpg,
+        };
+      }
+    }
+
+    return {
+      enabled: true,
+      price: 3.5,
+      source: "default",
+      entityId: null,
+      label: "Default est.",
+      comparisonMpg,
+    };
+  }
+
+  _dateBucketKey(dateObj, granularity) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+    if (granularity === "month") return `${y}-${m}`;
+    const d = String(dateObj.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  _getCalendarPeriodBounds(period = "month") {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const fullMonths = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December",
+    ];
+    const shortDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+    if (period === "week") {
+      const dow = todayStart.getDay(); // Sunday = 0
+      const currentStart = new Date(todayStart);
+      currentStart.setDate(todayStart.getDate() - dow);
+      const currentEnd = new Date(currentStart);
+      currentEnd.setDate(currentStart.getDate() + 7);
+      const prevStart = new Date(currentStart);
+      prevStart.setDate(currentStart.getDate() - 7);
+      const fetchStart = new Date(prevStart);
+      fetchStart.setDate(prevStart.getDate() - 2);
+
+      const buckets = [];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(currentStart);
+        d.setDate(currentStart.getDate() + i);
+        buckets.push({
+          key: this._dateBucketKey(d, "day"),
+          shortLabel: shortDays[i],
+          label: `${shortDays[i]}, ${shortMonths[d.getMonth()]} ${d.getDate()}`,
+          isCurrent: d.getTime() === todayStart.getTime(),
+          isFuture: d.getTime() > todayStart.getTime(),
+        });
+      }
+      const lastDay = new Date(currentStart);
+      lastDay.setDate(currentStart.getDate() + 6);
+      const rangeLabel = `${shortMonths[currentStart.getMonth()]} ${currentStart.getDate()} – ${shortMonths[lastDay.getMonth()]} ${lastDay.getDate()}`;
+      return {
+        period: "week",
+        granularity: "day",
+        periodLabel: "This Week",
+        prevLabel: "Last Week",
+        dateRangeLabel: rangeLabel,
+        currentStart,
+        currentEnd,
+        prevStart,
+        prevEnd: currentStart,
+        fetchStart,
+        now,
+        elapsedDays: dow + 1,
+        totalDaysInPeriod: 7,
+        buckets,
+      };
+    }
+
+    if (period === "year") {
+      const yr = now.getFullYear();
+      const currentStart = new Date(yr, 0, 1, 0, 0, 0, 0);
+      const currentEnd = new Date(yr + 1, 0, 1, 0, 0, 0, 0);
+      const prevStart = new Date(yr - 1, 0, 1, 0, 0, 0, 0);
+      const fetchStart = new Date(yr - 2, 11, 1, 0, 0, 0, 0);
+      const currentMonthIdx = now.getMonth();
+
+      const buckets = [];
+      for (let m = 0; m < 12; m++) {
+        const d = new Date(yr, m, 1, 0, 0, 0, 0);
+        buckets.push({
+          key: this._dateBucketKey(d, "month"),
+          shortLabel: shortMonths[m],
+          label: `${fullMonths[m]} ${yr}`,
+          isCurrent: m === currentMonthIdx,
+          isFuture: m > currentMonthIdx,
+        });
+      }
+      const isLeap = (yr % 4 === 0 && yr % 100 !== 0) || yr % 400 === 0;
+      const elapsedDays = Math.max(1, Math.floor((todayStart - currentStart) / 86400000) + 1);
+      return {
+        period: "year",
+        granularity: "month",
+        periodLabel: "This Year",
+        prevLabel: String(yr - 1),
+        dateRangeLabel: `${yr} YTD`,
+        currentStart,
+        currentEnd,
+        prevStart,
+        prevEnd: currentStart,
+        fetchStart,
+        now,
+        elapsedDays,
+        totalDaysInPeriod: isLeap ? 366 : 365,
+        buckets,
+      };
+    }
+
+    // Default: "month" (This Month)
+    const yr = now.getFullYear();
+    const mo = now.getMonth();
+    const currentStart = new Date(yr, mo, 1, 0, 0, 0, 0);
+    const currentEnd = new Date(yr, mo + 1, 1, 0, 0, 0, 0);
+    const prevStart = new Date(yr, mo - 1, 1, 0, 0, 0, 0);
+    const fetchStart = new Date(prevStart);
+    fetchStart.setDate(prevStart.getDate() - 2);
+    const daysInMonth = new Date(yr, mo + 1, 0).getDate();
+
+    const buckets = [];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(yr, mo, day, 0, 0, 0, 0);
+      buckets.push({
+        key: this._dateBucketKey(d, "day"),
+        shortLabel: String(day),
+        label: `${shortMonths[mo]} ${day}`,
+        isCurrent: d.getTime() === todayStart.getTime(),
+        isFuture: d.getTime() > todayStart.getTime(),
+      });
+    }
+    return {
+      period: "month",
+      granularity: "day",
+      periodLabel: "This Month",
+      prevLabel: shortMonths[(mo + 11) % 12],
+      dateRangeLabel: `${fullMonths[mo]} ${yr}`,
+      currentStart,
+      currentEnd,
+      prevStart,
+      prevEnd: currentStart,
+      fetchStart,
+      now,
+      elapsedDays: Math.max(1, now.getDate()),
+      totalDaysInPeriod: daysInMonth,
+      buckets,
+    };
+  }
+
+  _computePeriodDeltas(rows, bounds, opts = {}) {
+    const {
+      mode = "odometer",
+      scale = 1,
+      liveState = null,
+      maxPlausibleBucket = 1500,
+    } = opts;
+    const sorted = Array.isArray(rows)
+      ? [...rows]
+          .filter((r) => r && r.start !== undefined && r.start !== null)
+          .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
+      : [];
+
+    const byKey = new Map();
+    let prevState = null;
+    let lastRecordedState = null;
+    let prevTotal = 0;
+    let prevCount = 0;
+
+    for (const row of sorted) {
+      const startDate = new Date(row.start);
+      if (isNaN(startDate.getTime())) continue;
+      const key = this._dateBucketKey(startDate, bounds.granularity);
+      const rawState = typeof row.state === "number" && !isNaN(row.state) ? row.state * scale : null;
+      const rawChange = typeof row.change === "number" && !isNaN(row.change) ? row.change * scale : null;
+
+      let delta = 0;
+      if (mode === "odometer") {
+        if (rawState !== null && rawState > 0) {
+          if (prevState !== null && rawState >= prevState) {
+            const diff = rawState - prevState;
+            delta = diff <= maxPlausibleBucket ? diff : 0;
+          } else if (prevState === null && rawChange !== null && rawChange > 0 && rawChange <= maxPlausibleBucket) {
+            delta = rawChange;
+          }
+          if (prevState === null || rawState >= prevState) {
+            prevState = rawState;
+            lastRecordedState = rawState;
+          }
+        } else if (rawChange !== null && rawChange > 0 && rawChange <= maxPlausibleBucket) {
+          delta = rawChange;
+        }
+      } else {
+        // Energy counter: protect against both true meter resets and total_increasing false spikes
+        if (rawState !== null && rawState >= 0) {
+          if (prevState !== null && rawState >= prevState) {
+            const stateDelta = rawState - prevState;
+            const looksLikeMidMonthReset =
+              bounds.granularity === "month" &&
+              stateDelta < 60 &&
+              rawChange !== null &&
+              rawChange > 120 &&
+              rawChange <= 1500 &&
+              Math.abs(rawChange - stateDelta - prevState) > prevState * 0.25;
+            if (looksLikeMidMonthReset) {
+              delta = rawChange;
+            } else if (stateDelta <= maxPlausibleBucket) {
+              delta = stateDelta;
+            } else if (rawChange !== null && rawChange >= 0 && rawChange <= maxPlausibleBucket) {
+              delta = rawChange;
+            }
+          } else if (prevState !== null && rawState < prevState) {
+            // Meter reset: use rawChange if plausible, else fall back to rawState
+            if (rawChange !== null && rawChange >= 0 && rawChange <= maxPlausibleBucket) {
+              delta = rawChange;
+            } else if (rawState <= maxPlausibleBucket) {
+              delta = rawState;
+            }
+          } else if (prevState === null) {
+            if (rawChange !== null && rawChange >= 0 && rawChange <= maxPlausibleBucket) {
+              delta = rawChange;
+            }
+          }
+          if (rawState > 0) {
+            prevState = rawState;
+            lastRecordedState = rawState;
+          }
+        } else if (rawChange !== null && rawChange >= 0 && rawChange <= maxPlausibleBucket) {
+          delta = rawChange;
+        }
+      }
+
+      const t = startDate.getTime();
+      if (t >= bounds.currentStart.getTime() && t < bounds.currentEnd.getTime()) {
+        byKey.set(key, (byKey.get(key) || 0) + delta);
+      } else if (t >= bounds.prevStart.getTime() && t < bounds.prevEnd.getTime()) {
+        prevTotal += delta;
+        prevCount += 1;
+      }
+    }
+
+    // Top up current bucket with any live progress since the last closed recorder bucket
+    if (liveState !== null && !isNaN(liveState) && lastRecordedState !== null) {
+      const scaledLive = liveState * scale;
+      if (scaledLive > lastRecordedState) {
+        const liveDiff = scaledLive - lastRecordedState;
+        const maxLiveTopUp = mode === "odometer" ? 500 : 150;
+        if (liveDiff > 0 && liveDiff <= maxLiveTopUp) {
+          const curBucket = bounds.buckets.find((b) => b.isCurrent);
+          if (curBucket) {
+            byKey.set(curBucket.key, (byKey.get(curBucket.key) || 0) + liveDiff);
+          }
+        }
+      }
+    }
+
+    let currentTotal = 0;
+    const bucketValues = bounds.buckets.map((b) => {
+      const v = b.isFuture ? 0 : Math.max(0, byKey.get(b.key) || 0);
+      currentTotal += v;
+      return { ...b, value: v };
+    });
+
+    return {
+      total: currentTotal,
+      prevTotal: prevCount > 0 ? prevTotal : null,
+      buckets: bucketValues,
+      hasData: sorted.length > 0,
+    };
+  }
+
+  async _fetchVehicleStats(vehCfg, entities, period = "month", opts = {}) {
+    if (!this.hass || typeof this.hass.callWS !== "function" || !vehCfg) return null;
+    const cacheKey = `${vehCfg.key}::${period}`;
+    const cached = this._statsCache?.[cacheKey];
+    const maxAge = opts.silent ? 600000 : 180000;
+    if (!opts.force && cached && Date.now() - cached.fetchedAt < maxAge) {
+      return cached;
+    }
+    if (this._statsInFlight.has(cacheKey)) return cached || null;
+    this._statsInFlight.add(cacheKey);
+
+    try {
+      const bounds = this._getCalendarPeriodBounds(period);
+      const statIds = [
+        entities.odometer,
+        entities.evse_energy,
+        entities.battery,
+        entities.range,
+        entities.aux_battery,
+      ].filter(Boolean);
+
+      let statsRes = {};
+      if (statIds.length > 0) {
+        statsRes = await this.hass.callWS({
+          type: "recorder/statistics_during_period",
+          start_time: bounds.fetchStart.toISOString(),
+          end_time: bounds.now.toISOString(),
+          statistic_ids: statIds,
+          period: bounds.granularity,
+          types: ["state", "change", "mean", "min", "max"],
+        });
+      }
+
+      const odoUnit = this.hass.states?.[entities.odometer]?.attributes?.unit_of_measurement ||
+        this.hass.states?.[entities.range]?.attributes?.unit_of_measurement ||
+        "mi";
+      const isKm = String(odoUnit).toLowerCase() === "km";
+      const liveOdo = entities.odometer ? parseFloat(this.hass.states?.[entities.odometer]?.state) : NaN;
+      const liveEnergy = entities.evse_energy ? parseFloat(this.hass.states?.[entities.evse_energy]?.state) : NaN;
+      const energyScale = entities.evse_energy ? this._getEnergyScaleToKwh(entities.evse_energy) : 1;
+
+      // Distance stats
+      const odoRows = entities.odometer ? statsRes?.[entities.odometer] || [] : [];
+      const distCalc = this._computePeriodDeltas(odoRows, bounds, {
+        mode: "odometer",
+        scale: 1,
+        liveState: !isNaN(liveOdo) ? liveOdo : null,
+        maxPlausibleBucket: bounds.granularity === "month" ? 20000 : 1500,
+      });
+
+      const distTotal = distCalc.total;
+      const distPrev = distCalc.prevTotal;
+      const dailyAvg = bounds.elapsedDays > 0 ? distTotal / bounds.elapsedDays : 0;
+      const projectedAnnual = dailyAvg * 365;
+      const distPctChange =
+        distPrev !== null && distPrev > 1
+          ? Math.round(((distTotal - distPrev) / distPrev) * 100)
+          : null;
+      const distPeak = distCalc.buckets.reduce(
+        (best, b) => (!b.isFuture && b.value > (best?.value || 0) ? b : best),
+        null
+      );
+
+      // Energy stats (converted to kWh)
+      const energyRows = entities.evse_energy ? statsRes?.[entities.evse_energy] || [] : [];
+      const energyCalc = this._computePeriodDeltas(energyRows, bounds, {
+        mode: "energy",
+        scale: energyScale,
+        liveState: !isNaN(liveEnergy) ? liveEnergy : null,
+        maxPlausibleBucket: bounds.granularity === "month" ? 3000 : 280,
+      });
+
+      const rateInfo = this._resolveEnergyRate(vehCfg, entities);
+      const gasInfo = this._resolveGasComparison(vehCfg, entities);
+      const totalKwh = energyCalc.total;
+      const prevTotalKwh = energyCalc.prevTotal;
+      const energyPctChange =
+        prevTotalKwh !== null && prevTotalKwh > 1
+          ? Math.round(((totalKwh - prevTotalKwh) / prevTotalKwh) * 100)
+          : null;
+      const chargeBuckets = energyCalc.buckets.filter((b) => !b.isFuture && b.value >= 1);
+      const chargeDays = bounds.granularity === "day" ? chargeBuckets.length : null;
+      const avgPerChargeDay = chargeDays && chargeDays > 0 ? totalKwh / chargeDays : null;
+      const elapsedMonths = bounds.granularity === "month" ? bounds.now.getMonth() + 1 : null;
+      const avgMonthlyKwh = elapsedMonths && elapsedMonths > 0 ? totalKwh / elapsedMonths : null;
+      const energyPeak = energyCalc.buckets.reduce(
+        (best, b) => (!b.isFuture && b.value > (best?.value || 0) ? b : best),
+        null
+      );
+
+      const energyBucketsWithCost = energyCalc.buckets.map((b) => ({
+        ...b,
+        kwh: b.value,
+        cost: rateInfo.rate !== null ? b.value * rateInfo.rate : null,
+      }));
+
+      // Cost & Equivalent Gas Savings
+      const totalCost = rateInfo.rate !== null ? totalKwh * rateInfo.rate : null;
+      const prevTotalCost =
+        rateInfo.rate !== null && prevTotalKwh !== null ? prevTotalKwh * rateInfo.rate : null;
+      const distMiles = isKm ? distTotal * 0.621371 : distTotal;
+      const gallonsEquiv =
+        gasInfo.enabled && gasInfo.comparisonMpg > 0 && distMiles > 0
+          ? distMiles / gasInfo.comparisonMpg
+          : null;
+      const gasCost =
+        gallonsEquiv !== null && gasInfo.price !== null ? gallonsEquiv * gasInfo.price : null;
+      const gasSavings =
+        gasCost !== null && totalCost !== null ? gasCost - totalCost : null;
+      const costPerDist =
+        totalCost !== null && distTotal > 5 ? totalCost / distTotal : null;
+      const gasCostPerDist =
+        gasCost !== null && distTotal > 5 ? gasCost / distTotal : null;
+
+      // Efficiency
+      const distPerKwh = distTotal > 5 && totalKwh > 1 ? distTotal / totalKwh : null;
+      const whPerDist = distPerKwh !== null ? 1000 / distPerKwh : null;
+      const prevDistPerKwh =
+        distPrev !== null && distPrev > 5 && prevTotalKwh !== null && prevTotalKwh > 1
+          ? distPrev / prevTotalKwh
+          : null;
+
+      // Battery SoC, 12V Aux & Effective Full-Charge Range Trend
+      const filterCurrent = (rows) =>
+        (Array.isArray(rows) ? rows : []).filter((r) => {
+          const t = new Date(r.start).getTime();
+          return !isNaN(t) && t >= bounds.currentStart.getTime() && t < bounds.currentEnd.getTime();
+        });
+
+      const batRows = filterCurrent(entities.battery ? statsRes?.[entities.battery] : []);
+      const rangeRows = filterCurrent(entities.range ? statsRes?.[entities.range] : []);
+      const auxRows = filterCurrent(entities.aux_battery ? statsRes?.[entities.aux_battery] : []);
+
+      const calcMeanMinMax = (rows, minFloor = -Infinity) => {
+        const means = [];
+        let minV = Infinity;
+        let maxV = -Infinity;
+        for (const r of rows) {
+          if (typeof r.mean === "number" && !isNaN(r.mean) && r.mean > minFloor) means.push(r.mean);
+          if (typeof r.min === "number" && !isNaN(r.min) && r.min > minFloor) minV = Math.min(minV, r.min);
+          if (typeof r.max === "number" && !isNaN(r.max) && r.max > minFloor) maxV = Math.max(maxV, r.max);
+        }
+        return {
+          mean: means.length > 0 ? means.reduce((s, x) => s + x, 0) / means.length : null,
+          min: minV !== Infinity ? minV : null,
+          max: maxV !== -Infinity ? maxV : null,
+        };
+      };
+
+      const socStats = calcMeanMinMax(batRows, 0);
+      const auxStats = calcMeanMinMax(auxRows, 0);
+
+      const batByKey = new Map();
+      for (const r of batRows) {
+        batByKey.set(this._dateBucketKey(new Date(r.start), bounds.granularity), r);
+      }
+      const rangeByKey = new Map();
+      for (const r of rangeRows) {
+        rangeByKey.set(this._dateBucketKey(new Date(r.start), bounds.granularity), r);
+      }
+
+      const rangeTrend = [];
+      let estMin = Infinity;
+      let estMax = -Infinity;
+      let estSum = 0;
+      let estCount = 0;
+      for (const b of bounds.buckets) {
+        if (b.isFuture) continue;
+        const br = batByKey.get(b.key);
+        const rr = rangeByKey.get(b.key);
+        const avgSoc = typeof br?.mean === "number" ? br.mean : null;
+        const avgRange = typeof rr?.mean === "number" ? rr.mean : null;
+        let estFullRange = null;
+        if (avgSoc !== null && avgSoc >= 15 && avgRange !== null && avgRange > 10) {
+          estFullRange = avgRange / (avgSoc / 100);
+          if (estFullRange > 60 && estFullRange < 900) {
+            estMin = Math.min(estMin, estFullRange);
+            estMax = Math.max(estMax, estFullRange);
+            estSum += estFullRange;
+            estCount += 1;
+          } else {
+            estFullRange = null;
+          }
+        }
+        rangeTrend.push({
+          ...b,
+          avgSoc,
+          avgRange,
+          estFullRange,
+        });
+      }
+
+      // Live current est 100% range
+      const liveBat = entities.battery ? parseFloat(this.hass.states?.[entities.battery]?.state) : NaN;
+      const liveRange = entities.range ? parseFloat(this.hass.states?.[entities.range]?.state) : NaN;
+      const liveEstFullRange =
+        !isNaN(liveBat) && liveBat >= 15 && !isNaN(liveRange) && liveRange > 10
+          ? liveRange / (liveBat / 100)
+          : null;
+
+      // Next Service ETA (using current pace, or prior period pace if early in current period)
+      let serviceEta = null;
+      const nextServiceRaw = entities.next_service
+        ? parseFloat(this.hass.states?.[entities.next_service]?.state)
+        : NaN;
+      if (!isNaN(nextServiceRaw) && nextServiceRaw > 0) {
+        const remainingDist =
+          !isNaN(liveOdo) && nextServiceRaw > liveOdo ? nextServiceRaw - liveOdo : nextServiceRaw;
+        let pace = dailyAvg;
+        if ((bounds.elapsedDays < 4 || pace < 3) && distPrev !== null && distPrev > 10) {
+          const prevDays = bounds.period === "week" ? 7 : bounds.period === "year" ? 365 : 30;
+          pace = distPrev / prevDays;
+        }
+        if (pace >= 1 && remainingDist > 0) {
+          const etaDays = Math.round(remainingDist / pace);
+          const etaDate = new Date(Date.now() + etaDays * 86400000);
+          const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+          const etaDateLabel =
+            etaDays > 300
+              ? `${shortMonths[etaDate.getMonth()]} ${etaDate.getFullYear()}`
+              : `${shortMonths[etaDate.getMonth()]} ${etaDate.getDate()}, ${etaDate.getFullYear()}`;
+          const etaSpanLabel =
+            etaDays >= 60 ? `~${Math.round(etaDays / 30)} mo` : `~${etaDays}d`;
+          serviceEta = { remainingDist, etaDays, etaDateLabel, etaSpanLabel };
+        }
+      }
+
+      const result = {
+        vehKey: vehCfg.key,
+        vehTitle: vehCfg.title,
+        period: bounds.period,
+        granularity: bounds.granularity,
+        periodLabel: bounds.periodLabel,
+        prevLabel: bounds.prevLabel,
+        dateRangeLabel: bounds.dateRangeLabel,
+        elapsedDays: bounds.elapsedDays,
+        totalDaysInPeriod: bounds.totalDaysInPeriod,
+        distUnit: odoUnit,
+        isKm,
+        fetchedAt: Date.now(),
+        distance: {
+          hasSensor: Boolean(entities.odometer),
+          hasData: distCalc.hasData,
+          total: distTotal,
+          prevTotal: distPrev,
+          pctChange: distPctChange,
+          dailyAvg,
+          projectedAnnual,
+          peakBucket: distPeak,
+          buckets: distCalc.buckets,
+          lifetimeOdo: !isNaN(liveOdo) ? liveOdo : null,
+        },
+        energy: {
+          hasSensor: Boolean(entities.evse_energy),
+          hasData: energyCalc.hasData,
+          entityId: entities.evse_energy || null,
+          totalKwh,
+          prevTotalKwh,
+          pctChange: energyPctChange,
+          chargeDays,
+          avgPerChargeDay,
+          avgMonthlyKwh,
+          peakBucket: energyPeak,
+          buckets: energyBucketsWithCost,
+        },
+        cost: {
+          totalCost,
+          prevTotalCost,
+          rate: rateInfo.rate,
+          rateSource: rateInfo.source,
+          rateLabel: rateInfo.label,
+          gasEnabled: gasInfo.enabled,
+          gasCost,
+          gasSavings,
+          gallonsEquiv,
+          gasPrice: gasInfo.price,
+          gasSource: gasInfo.source,
+          gasLabel: gasInfo.label,
+          comparisonMpg: gasInfo.comparisonMpg,
+          costPerDist,
+          gasCostPerDist,
+        },
+        efficiency: {
+          distPerKwh,
+          whPerDist,
+          prevDistPerKwh,
+          hasBoth: Boolean(entities.odometer && entities.evse_energy),
+        },
+        battery: {
+          avgSoc: socStats.mean,
+          minSoc: socStats.min,
+          maxSoc: socStats.max,
+          avgAux12v: auxStats.mean,
+          minAux12v: auxStats.min,
+          estFullRangeCurrent: liveEstFullRange,
+          estFullRangeAvg: estCount > 0 ? estSum / estCount : null,
+          estFullRangeMin: estMin !== Infinity ? estMin : null,
+          estFullRangeMax: estMax !== -Infinity ? estMax : null,
+          rangeTrend,
+        },
+        service: serviceEta,
+      };
+
+      if (this.isConnected) {
+        this._statsCache = {
+          ...(this._statsCache || {}),
+          [cacheKey]: result,
+        };
+      }
+      return result;
+    } catch (err) {
+      if (!opts.silent) {
+        console.warn("Passable Vehicle Card stats fetch error:", err);
+        this._statsError = err?.message || "Failed to load recorder statistics.";
+      }
+      return null;
+    } finally {
+      this._statsInFlight.delete(cacheKey);
+    }
+  }
+
+  _aggregateFleetStats(items) {
+    const valid = items.filter(Boolean);
+    if (valid.length === 0) return null;
+    if (valid.length === 1) return valid[0];
+
+    const first = valid[0];
+    const sumOpt = (arr) => {
+      const nums = arr.filter((x) => typeof x === "number" && !isNaN(x));
+      return nums.length > 0 ? nums.reduce((s, x) => s + x, 0) : null;
+    };
+
+    const totalDist = valid.reduce((s, x) => s + (x.distance.total || 0), 0);
+    const prevDist = sumOpt(valid.map((x) => x.distance.prevTotal));
+    const dailyAvg = first.elapsedDays > 0 ? totalDist / first.elapsedDays : 0;
+    const distBuckets = first.distance.buckets.map((b, i) => ({
+      ...b,
+      value: valid.reduce((s, x) => s + (x.distance.buckets[i]?.value || 0), 0),
+    }));
+    const distPeak = distBuckets.reduce(
+      (best, b) => (!b.isFuture && b.value > (best?.value || 0) ? b : best),
+      null
+    );
+
+    const totalKwh = valid.reduce((s, x) => s + (x.energy.totalKwh || 0), 0);
+    const prevTotalKwh = sumOpt(valid.map((x) => x.energy.prevTotalKwh));
+    const energyBuckets = first.energy.buckets.map((b, i) => ({
+      ...b,
+      value: valid.reduce((s, x) => s + (x.energy.buckets[i]?.kwh || 0), 0),
+      kwh: valid.reduce((s, x) => s + (x.energy.buckets[i]?.kwh || 0), 0),
+      cost: sumOpt(valid.map((x) => x.energy.buckets[i]?.cost)),
+    }));
+    const energyPeak = energyBuckets.reduce(
+      (best, b) => (!b.isFuture && b.kwh > (best?.kwh || 0) ? b : best),
+      null
+    );
+    const chargeDays =
+      first.granularity === "day"
+        ? energyBuckets.filter((b) => !b.isFuture && b.kwh >= 1).length
+        : null;
+    const elapsedMonths =
+      first.granularity === "month" ? new Date().getMonth() + 1 : null;
+
+    const totalCost = sumOpt(valid.map((x) => x.cost.totalCost));
+    const prevTotalCost = sumOpt(valid.map((x) => x.cost.prevTotalCost));
+    const gasCost = sumOpt(valid.map((x) => x.cost.gasCost));
+    const gallonsEquiv = sumOpt(valid.map((x) => x.cost.gallonsEquiv));
+    const gasSavings = gasCost !== null && totalCost !== null ? gasCost - totalCost : null;
+    const distPerKwh = totalDist > 5 && totalKwh > 1 ? totalDist / totalKwh : null;
+    const prevDistPerKwh =
+      prevDist !== null && prevDist > 5 && prevTotalKwh !== null && prevTotalKwh > 1
+        ? prevDist / prevTotalKwh
+        : null;
+
+    return {
+      ...first,
+      vehKey: "all",
+      vehTitle: `All Vehicles (${valid.length})`,
+      isFleet: true,
+      distance: {
+        hasSensor: valid.some((x) => x.distance.hasSensor),
+        hasData: valid.some((x) => x.distance.hasData),
+        total: totalDist,
+        prevTotal: prevDist,
+        pctChange:
+          prevDist !== null && prevDist > 1
+            ? Math.round(((totalDist - prevDist) / prevDist) * 100)
+            : null,
+        dailyAvg,
+        projectedAnnual: dailyAvg * 365,
+        peakBucket: distPeak,
+        buckets: distBuckets,
+        lifetimeOdo: sumOpt(valid.map((x) => x.distance.lifetimeOdo)),
+      },
+      energy: {
+        hasSensor: valid.some((x) => x.energy.hasSensor),
+        hasData: valid.some((x) => x.energy.hasData),
+        totalKwh,
+        prevTotalKwh,
+        pctChange:
+          prevTotalKwh !== null && prevTotalKwh > 1
+            ? Math.round(((totalKwh - prevTotalKwh) / prevTotalKwh) * 100)
+            : null,
+        chargeDays,
+        avgPerChargeDay: chargeDays && chargeDays > 0 ? totalKwh / chargeDays : null,
+        avgMonthlyKwh: elapsedMonths && elapsedMonths > 0 ? totalKwh / elapsedMonths : null,
+        peakBucket: energyPeak,
+        buckets: energyBuckets,
+      },
+      cost: {
+        ...first.cost,
+        totalCost,
+        prevTotalCost,
+        gasCost,
+        gasSavings,
+        gallonsEquiv,
+        costPerDist: totalCost !== null && totalDist > 5 ? totalCost / totalDist : null,
+        gasCostPerDist: gasCost !== null && totalDist > 5 ? gasCost / totalDist : null,
+      },
+      efficiency: {
+        distPerKwh,
+        whPerDist: distPerKwh !== null ? 1000 / distPerKwh : null,
+        prevDistPerKwh,
+        hasBoth: valid.some((x) => x.efficiency.hasBoth),
+      },
+      service: null,
+    };
+  }
+
+  async _ensureStatsLoaded(period = this._statsPeriod, scope = this._statsVehicleScope, force = false) {
+    const vehicles = this._getVehicles();
+    const targets =
+      scope === "all" && vehicles.length > 1
+        ? vehicles
+        : [vehicles.find((v) => v.key === scope) || vehicles[0]].filter(Boolean);
+    if (targets.length === 0) return;
+
+    const needsFetch = targets.some((v) => {
+      const c = this._statsCache?.[`${v.key}::${period}`];
+      return force || !c || Date.now() - c.fetchedAt >= 180000;
+    });
+    if (!needsFetch) return;
+
+    this._statsLoading = true;
+    this._statsError = null;
+    try {
+      await Promise.all(
+        targets.map((v) =>
+          this._fetchVehicleStats(v, this._discoverEntities(v), period, { force, silent: false })
+        )
+      );
+    } finally {
+      this._statsLoading = false;
+    }
+  }
+
+  _executeActionConfig(actionConfig) {
+    if (!actionConfig || !actionConfig.action || actionConfig.action === "none") return;
+    if (actionConfig.action === "navigate" && actionConfig.navigation_path) {
+      window.history.pushState(null, "", actionConfig.navigation_path);
+      window.dispatchEvent(new Event("location-changed", { composed: true }));
+    } else if (actionConfig.action === "url" && actionConfig.url_path) {
+      window.open(actionConfig.url_path, "_blank", "noopener,noreferrer");
+    } else if (actionConfig.action === "more-info" && actionConfig.entity) {
+      this._moreInfo(actionConfig.entity);
+    } else if (actionConfig.action === "call-service" && actionConfig.service) {
+      const [domain, service] = String(actionConfig.service).split(".");
+      if (domain && service && this.hass) {
+        this.hass.callService(domain, service, actionConfig.service_data || actionConfig.data || {});
+      }
+    }
+  }
+
+  _handleStatsButtonClick(vehIdx = 0, initialTab = "driving", ev = null) {
+    if (ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+    }
+    this._fireHaptic("light");
+    if (this.config?.stats_tap_action?.action) {
+      this._executeActionConfig(this.config.stats_tap_action);
+      return;
+    }
+    clearTimeout(this._closeStatsTimer);
+    clearTimeout(this._swipeResetTimer);
+    const vehicles = this._getVehicles();
+    const targetVeh = vehicles[vehIdx] || vehicles[0];
+    this._statsVehicleScope =
+      vehicles.length > 1 && vehIdx === "all"
+        ? "all"
+        : targetVeh?.key || "all";
+    this._statsTab = initialTab || "driving";
+    this._statsSelectedBar = {};
+    this._statsError = null;
+    this._statsModalOpen = true;
+    this._lockBackgroundScroll();
+    this._ensureStatsLoaded(this._statsPeriod, this._statsVehicleScope, false);
+  }
+
+  _closeStatsModal() {
+    this._fireHaptic("light");
+    clearTimeout(this._swipeResetTimer);
+    const overlay = this.shadowRoot?.querySelector(".popup-overlay.stats-overlay");
+    const content = overlay?.querySelector(".popup-content");
+    if (overlay) overlay.classList.add("closing");
+    if (content) content.classList.add("closing");
+
+    clearTimeout(this._closeStatsTimer);
+    this._closeStatsTimer = setTimeout(() => {
+      this._statsModalOpen = false;
+      this._statsSelectedBar = {};
+      if (!this._modalOpen || this.config?.display_mode === "full") {
+        this._detachOverlayScrollGuard();
+        this._unlockBackgroundScroll();
+      } else {
+        this._attachOverlayScrollGuard();
+      }
+      this.requestUpdate();
+    }, 180);
+  }
+
+  _setStatsPeriod(period) {
+    if (!["week", "month", "year"].includes(period) || this._statsPeriod === period) return;
+    this._fireHaptic("light");
+    this._statsPeriod = period;
+    this._statsSelectedBar = {};
+    this._ensureStatsLoaded(period, this._statsVehicleScope, false);
+  }
+
+  _setStatsTab(tabId) {
+    if (this._statsTab === tabId) return;
+    this._fireHaptic("light");
+    this._statsTab = tabId;
+    this._statsSelectedBar = {};
+  }
+
+  _setStatsVehicleScope(scope) {
+    if (this._statsVehicleScope === scope) return;
+    this._fireHaptic("light");
+    this._statsVehicleScope = scope;
+    this._statsSelectedBar = {};
+    this._ensureStatsLoaded(this._statsPeriod, scope, false);
   }
 
   // =========================================================================
@@ -1989,7 +3034,10 @@ class PassableVehicleCard extends LitElement {
   }
 
   _attachOverlayScrollGuard() {
-    const overlay = this.shadowRoot?.querySelector(".popup-overlay");
+    const overlay =
+      (this._statsModalOpen
+        ? this.shadowRoot?.querySelector(".popup-overlay.stats-overlay")
+        : null) || this.shadowRoot?.querySelector(".popup-overlay");
     if (overlay === this._scrollGuardOverlay) return;
     this._detachOverlayScrollGuard();
     if (!overlay) return;
@@ -2175,7 +3223,9 @@ class PassableVehicleCard extends LitElement {
       if (e.cancelable) e.preventDefault();
       this._popupTouchCurrentY = currentY;
       popupContent.style.transform = `translateY(${deltaY}px)`;
-      const overlay = this.shadowRoot?.querySelector(".popup-overlay");
+      const overlay =
+        popupContent.closest?.(".popup-overlay") ||
+        this.shadowRoot?.querySelector(".popup-overlay");
       if (overlay) {
         overlay.style.animation = "none";
         overlay.style.opacity = String(Math.max(0.2, 1 - deltaY / 360));
@@ -2189,7 +3239,10 @@ class PassableVehicleCard extends LitElement {
   _handlePopupTouchEnd() {
     if (this._popupTouchStartY === undefined || !this._popupTouchTarget) return;
     const popupContent = this._popupTouchTarget;
-    const overlay = this.shadowRoot?.querySelector(".popup-overlay");
+    const isStatsModal = popupContent.classList?.contains("stats-modal");
+    const overlay =
+      popupContent.closest?.(".popup-overlay") ||
+      this.shadowRoot?.querySelector(".popup-overlay");
     const wasDragging = this._popupTouchDragging;
     const deltaY =
       wasDragging && this._popupTouchCurrentY !== undefined
@@ -2214,14 +3267,31 @@ class PassableVehicleCard extends LitElement {
         overlay.style.transition = "opacity 180ms ease-in";
         overlay.style.opacity = "0";
       }
-      clearTimeout(this._closeModalTimer);
-      this._closeModalTimer = setTimeout(() => {
-        this._modalOpen = false;
-        this._detachOverlayScrollGuard();
-        this._unlockBackgroundScroll();
-        this._resetMapState();
-        this.requestUpdate();
-      }, 180);
+      if (isStatsModal) {
+        clearTimeout(this._closeStatsTimer);
+        this._closeStatsTimer = setTimeout(() => {
+          this._statsModalOpen = false;
+          this._statsSelectedBar = {};
+          if (!this._modalOpen || this.config?.display_mode === "full") {
+            this._detachOverlayScrollGuard();
+            this._unlockBackgroundScroll();
+          } else {
+            this._attachOverlayScrollGuard();
+          }
+          this.requestUpdate();
+        }, 180);
+      } else {
+        clearTimeout(this._closeModalTimer);
+        this._closeModalTimer = setTimeout(() => {
+          this._modalOpen = false;
+          if (!this._statsModalOpen) {
+            this._detachOverlayScrollGuard();
+            this._unlockBackgroundScroll();
+          }
+          this._resetMapState();
+          this.requestUpdate();
+        }, 180);
+      }
     } else if (wasDragging) {
       popupContent.style.transition =
         "transform 250ms cubic-bezier(0.2, 0, 0, 1)";
@@ -2285,10 +3355,20 @@ class PassableVehicleCard extends LitElement {
       ev.preventDefault();
     }
     this._fireHaptic("light");
+    const nextExpanded = !this._expandedTelemetryKeys?.[vehKey];
     this._expandedTelemetryKeys = {
       ...(this._expandedTelemetryKeys || {}),
-      [vehKey]: !this._expandedTelemetryKeys?.[vehKey],
+      [vehKey]: nextExpanded,
     };
+    if (nextExpanded) {
+      const veh = this._getVehicles().find((v) => v.key === vehKey);
+      if (veh) {
+        const entities = this._discoverEntities(veh);
+        if (entities.odometer && entities.evse_energy) {
+          this._fetchVehicleStats(veh, entities, "month", { silent: true });
+        }
+      }
+    }
   }
 
   // =========================================================================
@@ -2954,6 +4034,24 @@ class PassableVehicleCard extends LitElement {
                 `;
               })()
             : ""}
+          ${this.config?.show_stats_button !== false
+            ? html`
+                <button
+                  type="button"
+                  class="strip-circle-btn"
+                  @click=${(e) =>
+                    this._handleStatsButtonClick(
+                      snapshots.length > 1 ? "all" : 0,
+                      "driving",
+                      e
+                    )}
+                  title="Open Vehicle Stats"
+                  aria-label="Open Vehicle Stats"
+                >
+                  <ha-icon icon="mdi:chart-line" style="--mdc-icon-size:15px;"></ha-icon>
+                </button>
+              `
+            : ""}
           <button
             type="button"
             class="strip-circle-btn"
@@ -3176,6 +4274,40 @@ class PassableVehicleCard extends LitElement {
                         : ""}
                     `
                   : ""}
+                ${entities.odometer && entities.evse_energy && vehCfg.fuel_type !== "ice"
+                  ? (() => {
+                      const cacheKey = `${vehCfg.key}::month`;
+                      const mStats = this._statsCache?.[cacheKey];
+                      const inFlight = this._statsInFlight?.has(cacheKey);
+                      const effPrimary = mStats?.efficiency?.distPerKwh;
+                      const effFallback = mStats?.efficiency?.prevDistPerKwh;
+                      const effShown = effPrimary != null ? effPrimary : effFallback;
+                      const isPrev = effPrimary == null && effFallback != null;
+                      const effUnit = snap.odoUnit === "km" ? "km/kWh" : "mi/kWh";
+                      const tooltip = mStats
+                        ? `${isPrev ? `${mStats.prevLabel}` : "This Month"}: ${
+                            effShown != null ? `${effShown.toFixed(2)} ${effUnit}` : "Collecting data"
+                          } — tap for Vehicle Stats`
+                        : "Monthly wall-to-wheel efficiency — tap for Vehicle Stats";
+                      return html`
+                        <div
+                          class="telemetry-mini-card"
+                          @click=${(e) => this._handleStatsButtonClick(snap.idx, "efficiency", e)}
+                          title="${tooltip}"
+                        >
+                          <ha-ripple></ha-ripple>
+                          <span class="t-mini-label">${effUnit}</span>
+                          <span class="t-mini-val ${effShown != null ? "tone-accent" : ""}">
+                            ${effShown != null
+                              ? effShown.toFixed(1)
+                              : inFlight
+                              ? "…"
+                              : "--"}
+                          </span>
+                        </div>
+                      `;
+                    })()
+                  : ""}
               </div>
 
               <div class="vehicle-zone-subtitle">
@@ -3205,6 +4337,40 @@ class PassableVehicleCard extends LitElement {
                         ></ha-icon>
                       </button>
                     `
+                  : ""}
+                ${entities.odometer && entities.evse_energy && vehCfg.fuel_type !== "ice"
+                  ? (() => {
+                      const cacheKey = `${vehCfg.key}::month`;
+                      const mStats = this._statsCache?.[cacheKey];
+                      const inFlight = this._statsInFlight?.has(cacheKey);
+                      const effPrimary = mStats?.efficiency?.distPerKwh;
+                      const effFallback = mStats?.efficiency?.prevDistPerKwh;
+                      const effShown = effPrimary != null ? effPrimary : effFallback;
+                      const isPrev = effPrimary == null && effFallback != null;
+                      const effUnit = snap.odoUnit === "km" ? "km/kWh" : "mi/kWh";
+                      const tooltip = mStats
+                        ? `${isPrev ? `${mStats.prevLabel}` : "This Month"}: ${
+                            effShown != null ? `${effShown.toFixed(2)} ${effUnit}` : "Collecting data"
+                          } — tap for Vehicle Stats`
+                        : "Monthly wall-to-wheel efficiency — tap for Vehicle Stats";
+                      return html`
+                        <div
+                          class="telemetry-mini-card"
+                          @click=${(e) => this._handleStatsButtonClick(snap.idx, "efficiency", e)}
+                          title="${tooltip}"
+                        >
+                          <ha-ripple></ha-ripple>
+                          <span class="t-mini-label">${effUnit}</span>
+                          <span class="t-mini-val ${effShown != null ? "tone-accent" : ""}">
+                            ${effShown != null
+                              ? effShown.toFixed(1)
+                              : inFlight
+                              ? "…"
+                              : "--"}
+                          </span>
+                        </div>
+                      `;
+                    })()
                   : ""}
               </div>
             </div>
@@ -3321,6 +4487,40 @@ class PassableVehicleCard extends LitElement {
                         </span>
                       </div>
                     `
+                  : ""}
+                ${entities.odometer && entities.evse_energy && vehCfg.fuel_type !== "ice"
+                  ? (() => {
+                      const cacheKey = `${vehCfg.key}::month`;
+                      const mStats = this._statsCache?.[cacheKey];
+                      const inFlight = this._statsInFlight?.has(cacheKey);
+                      const effPrimary = mStats?.efficiency?.distPerKwh;
+                      const effFallback = mStats?.efficiency?.prevDistPerKwh;
+                      const effShown = effPrimary != null ? effPrimary : effFallback;
+                      const isPrev = effPrimary == null && effFallback != null;
+                      const effUnit = snap.odoUnit === "km" ? "km/kWh" : "mi/kWh";
+                      const tooltip = mStats
+                        ? `${isPrev ? `${mStats.prevLabel}` : "This Month"}: ${
+                            effShown != null ? `${effShown.toFixed(2)} ${effUnit}` : "Collecting data"
+                          } — tap for Vehicle Stats`
+                        : "Monthly wall-to-wheel efficiency — tap for Vehicle Stats";
+                      return html`
+                        <div
+                          class="telemetry-mini-card"
+                          @click=${(e) => this._handleStatsButtonClick(snap.idx, "efficiency", e)}
+                          title="${tooltip}"
+                        >
+                          <ha-ripple></ha-ripple>
+                          <span class="t-mini-label">${effUnit}</span>
+                          <span class="t-mini-val ${effShown != null ? "tone-accent" : ""}">
+                            ${effShown != null
+                              ? effShown.toFixed(1)
+                              : inFlight
+                              ? "…"
+                              : "--"}
+                          </span>
+                        </div>
+                      `;
+                    })()
                   : ""}
               </div>
             `
@@ -4738,33 +5938,57 @@ class PassableVehicleCard extends LitElement {
               </div>
             </div>
 
-            ${snap.hasLock
+            ${snap.hasLock || this.config?.show_stats_button !== false
               ? (() => {
-                  const lockPending = this._pendingCommands?.[`lock:${entities.lock}`];
+                  const lockPending = snap.hasLock
+                    ? this._pendingCommands?.[`lock:${entities.lock}`]
+                    : null;
                   return html`
                     <div class="popup-header-actions">
-                      <button
-                        type="button"
-                        class="zone-inline-chip clickable ${snap.isLocked ? "neutral" : "warning"} ${lockPending ? "is-pending" : ""}"
-                        ?disabled=${Boolean(lockPending)}
-                        @click=${(e) => this._toggleLock(entities.lock, e)}
-                      >
-                        <ha-ripple></ha-ripple>
-                        <ha-icon
-                          icon="${lockPending ? "mdi:loading" : (snap.isLocked ? "mdi:lock" : "mdi:lock-open-variant")}"
-                          class="${lockPending ? "spin-fast" : ""}"
-                          style="--mdc-icon-size:13px;"
-                        ></ha-icon>
-                        <span>
-                          ${lockPending === "lock"
-                            ? "Locking..."
-                            : lockPending === "unlock"
-                            ? "Unlocking..."
-                            : snap.isLocked
-                            ? "Locked"
-                            : "Unlock"}
-                        </span>
-                      </button>
+                      ${this.config?.show_stats_button !== false
+                        ? html`
+                            <button
+                              type="button"
+                              class="strip-circle-btn"
+                              @click=${(e) =>
+                                this._handleStatsButtonClick(snap.idx, "driving", e)}
+                              title="Open ${vehCfg.title} Stats"
+                              aria-label="Open ${vehCfg.title} Stats"
+                            >
+                              <ha-ripple></ha-ripple>
+                              <ha-icon
+                                icon="mdi:chart-line"
+                                style="--mdc-icon-size:16px;"
+                              ></ha-icon>
+                            </button>
+                          `
+                        : ""}
+                      ${snap.hasLock
+                        ? html`
+                            <button
+                              type="button"
+                              class="zone-inline-chip clickable ${snap.isLocked ? "neutral" : "warning"} ${lockPending ? "is-pending" : ""}"
+                              ?disabled=${Boolean(lockPending)}
+                              @click=${(e) => this._toggleLock(entities.lock, e)}
+                            >
+                              <ha-ripple></ha-ripple>
+                              <ha-icon
+                                icon="${lockPending ? "mdi:loading" : (snap.isLocked ? "mdi:lock" : "mdi:lock-open-variant")}"
+                                class="${lockPending ? "spin-fast" : ""}"
+                                style="--mdc-icon-size:13px;"
+                              ></ha-icon>
+                              <span>
+                                ${lockPending === "lock"
+                                  ? "Locking..."
+                                  : lockPending === "unlock"
+                                  ? "Unlocking..."
+                                  : snap.isLocked
+                                  ? "Locked"
+                                  : "Unlock"}
+                              </span>
+                            </button>
+                          `
+                        : ""}
                     </div>
                   `;
                 })()
@@ -4822,6 +6046,936 @@ class PassableVehicleCard extends LitElement {
   }
 
   // =========================================================================
+  // DEDICATED VEHICLE STATS POPUP (CALENDAR PERIODS)
+  // =========================================================================
+
+  _renderStatsDeltaBadge(pctChange, prevLabel, prevFormatted, invertTone = false) {
+    if (prevFormatted === null || prevFormatted === undefined) return "";
+    if (pctChange === null || pctChange === undefined || isNaN(pctChange)) {
+      return html`<span class="stats-kpi-sub">${prevLabel}: ${prevFormatted}</span>`;
+    }
+    const sign = pctChange > 0 ? "+" : "";
+    const toneClass =
+      pctChange === 0
+        ? "neutral"
+        : invertTone
+        ? pctChange < 0
+          ? "good"
+          : "warn"
+        : pctChange > 0
+        ? "accent"
+        : "neutral";
+    return html`
+      <span class="stats-kpi-sub">
+        <span class="stats-delta-pill ${toneClass}">${sign}${pctChange}%</span>
+        <span>vs ${prevLabel} (${prevFormatted})</span>
+      </span>
+    `;
+  }
+
+  _renderStatsBarChart(opts) {
+    const {
+      chartKey,
+      title,
+      buckets = [],
+      valueAccessor = (b) => b.value || 0,
+      unit = "",
+      barColor = "var(--m3-primary)",
+      formatDetail = (b, v) => `${v.toFixed(1)} ${unit}`,
+      avgValue = null,
+      emptyText = "No recorder data recorded for this period yet.",
+    } = opts;
+
+    const vals = buckets.map((b) => (b.isFuture ? 0 : Math.max(0, Number(valueAccessor(b)) || 0)));
+    const maxVal = Math.max(...vals, 0);
+    const hasNonZero = maxVal > 0;
+
+    let selectedIdx = this._statsSelectedBar?.[chartKey];
+    if (selectedIdx === undefined || selectedIdx === null || !buckets[selectedIdx]) {
+      // Default to current bucket if it has data, else highest non-future bucket
+      const curIdx = buckets.findIndex((b) => b.isCurrent);
+      if (curIdx >= 0 && vals[curIdx] > 0) {
+        selectedIdx = curIdx;
+      } else if (hasNonZero) {
+        selectedIdx = vals.indexOf(maxVal);
+      } else {
+        selectedIdx = curIdx >= 0 ? curIdx : 0;
+      }
+    }
+    const selBucket = buckets[selectedIdx];
+    const selVal = selBucket ? vals[selectedIdx] : 0;
+
+    const w = 440;
+    const h = 148;
+    const padTop = 14;
+    const padBottom = 24;
+    const padX = 8;
+    const plotH = h - padTop - padBottom;
+    const plotW = w - padX * 2;
+    const n = Math.max(1, buckets.length);
+    const slotW = plotW / n;
+    const barW = Math.max(4, Math.min(26, slotW * (n > 20 ? 0.68 : 0.56)));
+    const scaleMax = hasNonZero ? maxVal * 1.12 : 1;
+    const avgY =
+      hasNonZero && avgValue !== null && avgValue > 0 && avgValue <= scaleMax
+        ? padTop + plotH - (avgValue / scaleMax) * plotH
+        : null;
+
+    const shouldShowLabel = (idx) => {
+      if (n <= 12) return true;
+      return idx === 0 || idx === n - 1 || (idx + 1) % 5 === 0 || buckets[idx]?.isCurrent;
+    };
+
+    return html`
+      <div class="stats-chart-card">
+        <div class="stats-chart-header">
+          <span class="stats-chart-title">${title}</span>
+          ${selBucket && hasNonZero
+            ? html`
+                <span class="stats-inspector-pill">
+                  <strong>${selBucket.label}:</strong> ${formatDetail(selBucket, selVal)}
+                </span>
+              `
+            : ""}
+        </div>
+
+        ${!hasNonZero
+          ? html`<div class="stats-chart-empty">${emptyText}</div>`
+          : html`
+              <div class="stats-svg-wrap">
+                ${svg`
+                  <svg viewBox="0 0 ${w} ${h}" class="stats-bar-svg" role="img" aria-label="${title}">
+                    <line
+                      x1="${padX}"
+                      y1="${padTop + plotH}"
+                      x2="${w - padX}"
+                      y2="${padTop + plotH}"
+                      stroke="var(--m3-outline-variant)"
+                      stroke-width="1"
+                      opacity="0.7"
+                    ></line>
+                    ${avgY !== null
+                      ? svg`
+                          <line
+                            x1="${padX}"
+                            y1="${avgY.toFixed(1)}"
+                            x2="${w - padX}"
+                            y2="${avgY.toFixed(1)}"
+                            stroke="var(--m3-on-surface-variant)"
+                            stroke-width="1"
+                            stroke-dasharray="4 4"
+                            opacity="0.5"
+                          ></line>
+                        `
+                      : ""}
+                    ${buckets.map((b, i) => {
+                      const v = vals[i];
+                      const barH = b.isFuture ? 0 : Math.max(v > 0 ? 3 : 0, (v / scaleMax) * plotH);
+                      const cx = padX + i * slotW + slotW / 2;
+                      const x = cx - barW / 2;
+                      const y = padTop + plotH - barH;
+                      const isSel = i === selectedIdx;
+                      const opacity = b.isFuture ? 0.16 : isSel ? 1 : b.isCurrent ? 0.88 : 0.62;
+                      return svg`
+                        <g
+                          class="stats-bar-group"
+                          style="cursor:${b.isFuture ? "default" : "pointer"};"
+                          @click=${() => {
+                            if (b.isFuture) return;
+                            this._fireHaptic("selection");
+                            this._statsSelectedBar = {
+                              ...(this._statsSelectedBar || {}),
+                              [chartKey]: i,
+                            };
+                          }}
+                        >
+                          <rect
+                            x="${(padX + i * slotW).toFixed(1)}"
+                            y="${padTop}"
+                            width="${slotW.toFixed(1)}"
+                            height="${plotH + padBottom}"
+                            fill="transparent"
+                          ></rect>
+                          ${b.isFuture
+                            ? svg`
+                                <rect
+                                  x="${x.toFixed(1)}"
+                                  y="${(padTop + plotH - 3).toFixed(1)}"
+                                  width="${barW.toFixed(1)}"
+                                  height="3"
+                                  rx="1.5"
+                                  fill="var(--m3-outline-variant)"
+                                  opacity="0.35"
+                                ></rect>
+                              `
+                            : svg`
+                                <rect
+                                  x="${x.toFixed(1)}"
+                                  y="${y.toFixed(1)}"
+                                  width="${barW.toFixed(1)}"
+                                  height="${barH.toFixed(1)}"
+                                  rx="${Math.min(5, barW / 2).toFixed(1)}"
+                                  fill="${barColor}"
+                                  opacity="${opacity}"
+                                ></rect>
+                              `}
+                          ${shouldShowLabel(i)
+                            ? svg`
+                                <text
+                                  x="${cx.toFixed(1)}"
+                                  y="${h - 6}"
+                                  text-anchor="middle"
+                                  class="stats-axis-text ${isSel || b.isCurrent ? "active" : ""}"
+                                >${b.shortLabel}</text>
+                              `
+                            : ""}
+                        </g>
+                      `;
+                    })}
+                  </svg>
+                `}
+              </div>
+              <div class="stats-chart-foot">
+                <span>Tap any bar to inspect</span>
+                ${avgValue !== null && avgValue > 0
+                  ? html`<span>Dashed line: avg ${avgValue.toFixed(1)} ${unit}</span>`
+                  : ""}
+              </div>
+            `}
+      </div>
+    `;
+  }
+
+  _renderRangeTrendChart(stats) {
+    const points = (stats.battery?.rangeTrend || []).filter((p) => p.estFullRange !== null);
+    const distUnit = stats.distUnit || "mi";
+    const chartKey = `range_${stats.vehKey}_${stats.period}`;
+
+    if (points.length < 2) {
+      return html`
+        <div class="stats-chart-card">
+          <div class="stats-chart-header">
+            <span class="stats-chart-title">Est. 100% Full-Charge Range Trend</span>
+          </div>
+          <div class="stats-chart-empty">
+            Need at least 2 recorded periods with battery % and range data to plot the full-charge range curve.
+          </div>
+        </div>
+      `;
+    }
+
+    let selIdx = this._statsSelectedBar?.[chartKey];
+    if (selIdx === undefined || selIdx === null || !points[selIdx]) {
+      selIdx = points.length - 1;
+    }
+    const selPt = points[selIdx];
+
+    const w = 440;
+    const h = 148;
+    const padTop = 16;
+    const padBottom = 24;
+    const padX = 16;
+    const plotH = h - padTop - padBottom;
+    const plotW = w - padX * 2;
+    const vals = points.map((p) => p.estFullRange);
+    const minV = Math.max(0, Math.min(...vals) - 18);
+    const maxV = Math.max(...vals) + 18;
+    const span = Math.max(30, maxV - minV);
+
+    const coords = points.map((p, i) => {
+      const x = padX + (i / (points.length - 1)) * plotW;
+      const y = padTop + plotH - ((p.estFullRange - minV) / span) * plotH;
+      return { x, y, pt: p, idx: i };
+    });
+
+    const linePts = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+    const areaPath =
+      `M ${coords[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} ` +
+      coords.map((c) => `L ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ") +
+      ` L ${coords[coords.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
+    const gradId = `pvcRangeGrad_${String(stats.vehKey).replace(/[^a-zA-Z0-9_-]/g, "_")}_${stats.period}`;
+
+    const shouldShowLabel = (i) => {
+      if (points.length <= 12) return true;
+      return i === 0 || i === points.length - 1 || i % 5 === 0 || i === selIdx;
+    };
+
+    return html`
+      <div class="stats-chart-card">
+        <div class="stats-chart-header">
+          <span class="stats-chart-title">Est. 100% Range Trend</span>
+          ${selPt
+            ? html`
+                <span class="stats-inspector-pill">
+                  <strong>${selPt.label}:</strong> ~${Math.round(selPt.estFullRange)} ${distUnit}
+                  (${Math.round(selPt.avgSoc)}% avg)
+                </span>
+              `
+            : ""}
+        </div>
+
+        <div class="stats-svg-wrap">
+          ${svg`
+            <svg viewBox="0 0 ${w} ${h}" class="stats-bar-svg" role="img" aria-label="Estimated 100% range trend">
+              <defs>
+                <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--m3-good)" stop-opacity="0.34"></stop>
+                  <stop offset="100%" stop-color="var(--m3-good)" stop-opacity="0.02"></stop>
+                </linearGradient>
+              </defs>
+              <line
+                x1="${padX}"
+                y1="${padTop + plotH}"
+                x2="${w - padX}"
+                y2="${padTop + plotH}"
+                stroke="var(--m3-outline-variant)"
+                stroke-width="1"
+                opacity="0.7"
+              ></line>
+              <path d="${areaPath}" fill="url(#${gradId})"></path>
+              <polyline
+                points="${linePts}"
+                fill="none"
+                stroke="var(--m3-good)"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              ></polyline>
+              ${coords.map((c) => {
+                const isSel = c.idx === selIdx;
+                return svg`
+                  <g
+                    style="cursor:pointer;"
+                    @click=${() => {
+                      this._fireHaptic("selection");
+                      this._statsSelectedBar = {
+                        ...(this._statsSelectedBar || {}),
+                        [chartKey]: c.idx,
+                      };
+                    }}
+                  >
+                    <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="12" fill="transparent"></circle>
+                    <circle
+                      cx="${c.x.toFixed(1)}"
+                      cy="${c.y.toFixed(1)}"
+                      r="${isSel ? 5 : 3}"
+                      fill="${isSel ? "var(--m3-good)" : "var(--m3-surface-high)"}"
+                      stroke="var(--m3-good)"
+                      stroke-width="2"
+                    ></circle>
+                    ${shouldShowLabel(c.idx)
+                      ? svg`
+                          <text
+                            x="${c.x.toFixed(1)}"
+                            y="${h - 6}"
+                            text-anchor="middle"
+                            class="stats-axis-text ${isSel ? "active" : ""}"
+                          >${c.pt.shortLabel}</text>
+                        `
+                      : ""}
+                  </g>
+                `;
+              })}
+            </svg>
+          `}
+        </div>
+        <div class="stats-chart-foot">
+          <span>Derived from mean range ÷ mean SoC</span>
+          ${stats.battery.estFullRangeMin !== null && stats.battery.estFullRangeMax !== null
+            ? html`
+                <span>
+                  Low ${Math.round(stats.battery.estFullRangeMin)} • High ${Math.round(stats.battery.estFullRangeMax)} ${distUnit}
+                </span>
+              `
+            : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  _renderStatsDrivingTab(stats) {
+    const d = stats.distance;
+    const distUnit = stats.distUnit || "mi";
+
+    if (!d.hasSensor) {
+      return html`
+        <div class="stats-empty-card">
+          <ha-icon icon="mdi:speedometer" style="--mdc-icon-size:28px; color:var(--m3-on-surface-variant);"></ha-icon>
+          <div class="stats-empty-title">No Odometer Sensor Found</div>
+          <div class="stats-empty-sub">
+            Assign an <code>odometer_entity</code> in card settings to track weekly, monthly, and yearly mileage.
+          </div>
+        </div>
+      `;
+    }
+
+    const totalFmt = Math.round(d.total).toLocaleString();
+    const prevFmt = d.prevTotal !== null ? `${Math.round(d.prevTotal).toLocaleString()} ${distUnit}` : null;
+    const avgLabel =
+      stats.granularity === "month"
+        ? d.total / Math.max(1, new Date().getMonth() + 1)
+        : d.dailyAvg;
+    const barUnit = distUnit;
+
+    const compMax = Math.max(d.total || 0, d.prevTotal || 0, 1);
+    const curPct = Math.min(100, ((d.total || 0) / compMax) * 100);
+    const prevPct = d.prevTotal !== null ? Math.min(100, (d.prevTotal / compMax) * 100) : 0;
+
+    return html`
+      <div class="stats-tab-body">
+        <div class="stats-kpi-grid">
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">${stats.periodLabel} Distance</span>
+            <span class="stats-kpi-val">${totalFmt} <small>${distUnit}</small></span>
+            ${this._renderStatsDeltaBadge(d.pctChange, stats.prevLabel, prevFmt)}
+          </div>
+
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Daily Average</span>
+            <span class="stats-kpi-val">${d.dailyAvg.toFixed(1)} <small>${distUnit}/day</small></span>
+            <span class="stats-kpi-sub">${stats.elapsedDays} of ${stats.totalDaysInPeriod} days elapsed</span>
+          </div>
+
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Projected Annual</span>
+            <span class="stats-kpi-val">${Math.round(d.projectedAnnual).toLocaleString()} <small>${distUnit}/yr</small></span>
+            <span class="stats-kpi-sub">At ${stats.periodLabel.toLowerCase()} pace</span>
+          </div>
+
+          ${stats.service
+            ? html`
+                <div class="stats-kpi-card">
+                  <span class="stats-kpi-label">Next Service ETA</span>
+                  <span class="stats-kpi-val">${stats.service.etaDateLabel}</span>
+                  <span class="stats-kpi-sub">
+                    ${Math.round(stats.service.remainingDist).toLocaleString()} ${distUnit} left (${stats.service.etaSpanLabel})
+                  </span>
+                </div>
+              `
+            : html`
+                <div class="stats-kpi-card">
+                  <span class="stats-kpi-label">Peak ${stats.granularity === "month" ? "Month" : "Day"}</span>
+                  <span class="stats-kpi-val">
+                    ${d.peakBucket && d.peakBucket.value > 0
+                      ? html`${Math.round(d.peakBucket.value).toLocaleString()} <small>${distUnit}</small>`
+                      : "--"}
+                  </span>
+                  <span class="stats-kpi-sub">${d.peakBucket?.label || "No driving recorded"}</span>
+                </div>
+              `}
+        </div>
+
+        ${this._renderStatsBarChart({
+          chartKey: `dist_${stats.vehKey}_${stats.period}`,
+          title: `${stats.granularity === "month" ? "Monthly" : "Daily"} Distance (${distUnit})`,
+          buckets: d.buckets,
+          valueAccessor: (b) => b.value,
+          unit: barUnit,
+          barColor: "var(--m3-primary)",
+          avgValue: avgLabel > 0 ? avgLabel : null,
+          formatDetail: (_b, v) => `${v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1)} ${distUnit}`,
+        })}
+
+        <div class="stats-comparison-card">
+          <div class="stats-comp-header">
+            <span class="stats-chart-title">Period Comparison</span>
+            ${d.lifetimeOdo !== null
+              ? html`<span class="stats-pill-muted">Odometer: ${Math.round(d.lifetimeOdo).toLocaleString()} ${distUnit}</span>`
+              : ""}
+          </div>
+          <div class="stats-comp-row">
+            <span class="stats-comp-label">${stats.periodLabel}</span>
+            <div class="stats-comp-track">
+              <div class="stats-comp-fill primary" style="width:${curPct.toFixed(1)}%;"></div>
+            </div>
+            <span class="stats-comp-val">${totalFmt} ${distUnit}</span>
+          </div>
+          ${d.prevTotal !== null
+            ? html`
+                <div class="stats-comp-row">
+                  <span class="stats-comp-label">${stats.prevLabel}</span>
+                  <div class="stats-comp-track">
+                    <div class="stats-comp-fill muted" style="width:${prevPct.toFixed(1)}%;"></div>
+                  </div>
+                  <span class="stats-comp-val">${Math.round(d.prevTotal).toLocaleString()} ${distUnit}</span>
+                </div>
+              `
+            : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  _renderStatsChargingTab(stats) {
+    const e = stats.energy;
+    const c = stats.cost;
+
+    if (!e.hasSensor) {
+      return html`
+        <div class="stats-empty-card">
+          <ha-icon icon="mdi:ev-station" style="--mdc-icon-size:28px; color:var(--m3-on-surface-variant);"></ha-icon>
+          <div class="stats-empty-title">No Charger Energy Sensor Configured</div>
+          <div class="stats-empty-sub">
+            Add your wall charger cumulative energy sensor (<code>evse_energy_entity</code>) under <strong>Stats, Energy &amp; Cost Configuration</strong> in the card editor.
+          </div>
+        </div>
+      `;
+    }
+
+    const energyFmt = this._formatEnergyAmount(e.totalKwh);
+    const prevEnergyFmt = e.prevTotalKwh !== null ? this._formatEnergyAmount(e.prevTotalKwh).text : null;
+    const avgBarKwh =
+      stats.granularity === "month"
+        ? e.avgMonthlyKwh
+        : stats.elapsedDays > 0
+        ? e.totalKwh / stats.elapsedDays
+        : null;
+
+    const sym = this._getCurrencySymbol();
+    const rateNote =
+      c.rate !== null
+        ? `@ ${sym}${c.rate.toFixed(3)}/kWh${c.rateSource === "entity" ? " • Live" : " • Static"}`
+        : "Set rate or entity in editor";
+
+    const gasSourceNote =
+      c.gasSource === "entity"
+        ? `Live (${c.gasLabel})`
+        : c.gasSource === "config"
+        ? `Configured @ ${sym}${c.gasPrice?.toFixed(2)}/gal`
+        : `Est. @ ${sym}${c.gasPrice?.toFixed(2)}/gal (editable in settings)`;
+
+    const costCompMax = Math.max(c.totalCost || 0, c.gasCost || 0, 1);
+    const evCostPct = c.totalCost !== null ? Math.min(100, (c.totalCost / costCompMax) * 100) : 0;
+    const gasCostPct = c.gasCost !== null ? Math.min(100, (c.gasCost / costCompMax) * 100) : 0;
+
+    return html`
+      <div class="stats-tab-body">
+        <div class="stats-kpi-grid">
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">${stats.periodLabel} Energy</span>
+            <span class="stats-kpi-val">${energyFmt.value} <small>${energyFmt.unit}</small></span>
+            ${this._renderStatsDeltaBadge(e.pctChange, stats.prevLabel, prevEnergyFmt, true)}
+          </div>
+
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Est. Charging Cost</span>
+            <span class="stats-kpi-val">${c.totalCost !== null ? this._formatCurrency(c.totalCost) : "--"}</span>
+            <span class="stats-kpi-sub">${rateNote}</span>
+          </div>
+
+          ${c.gasEnabled && c.gasSavings !== null
+            ? html`
+                <div class="stats-kpi-card">
+                  <span class="stats-kpi-label">vs. Equivalent Gas</span>
+                  <span class="stats-kpi-val ${c.gasSavings >= 0 ? "tone-good" : "tone-warn"}">
+                    ${c.gasSavings >= 0
+                      ? `Saved ${this._formatCurrency(c.gasSavings)}`
+                      : `+${this._formatCurrency(Math.abs(c.gasSavings))}`}
+                  </span>
+                  <span class="stats-kpi-sub">
+                    Gas ${this._formatCurrency(c.gasCost)} (${c.comparisonMpg} MPG)
+                  </span>
+                </div>
+              `
+            : html`
+                <div class="stats-kpi-card">
+                  <span class="stats-kpi-label">Peak ${stats.granularity === "month" ? "Month" : "Day"}</span>
+                  <span class="stats-kpi-val">
+                    ${e.peakBucket && e.peakBucket.kwh > 0
+                      ? this._formatEnergyAmount(e.peakBucket.kwh).text
+                      : "--"}
+                  </span>
+                  <span class="stats-kpi-sub">${e.peakBucket?.label || "No charging recorded"}</span>
+                </div>
+              `}
+
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">
+              ${stats.granularity === "month" ? "Monthly Average" : "Charge Activity"}
+            </span>
+            <span class="stats-kpi-val">
+              ${stats.granularity === "month"
+                ? e.avgMonthlyKwh !== null
+                  ? this._formatEnergyAmount(e.avgMonthlyKwh).text
+                  : "--"
+                : `${e.chargeDays || 0} ${e.chargeDays === 1 ? "day" : "days"}`}
+            </span>
+            <span class="stats-kpi-sub">
+              ${stats.granularity === "month"
+                ? `Peak: ${e.peakBucket?.label || "--"}`
+                : e.avgPerChargeDay !== null
+                ? `Avg ${e.avgPerChargeDay.toFixed(1)} kWh / charge day`
+                : "Days with ≥ 1 kWh"}
+            </span>
+          </div>
+        </div>
+
+        ${this._renderStatsBarChart({
+          chartKey: `energy_${stats.vehKey}_${stats.period}`,
+          title: `${stats.granularity === "month" ? "Monthly" : "Daily"} Home Charging (kWh)`,
+          buckets: e.buckets,
+          valueAccessor: (b) => b.kwh,
+          unit: "kWh",
+          barColor: "var(--m3-good)",
+          avgValue: avgBarKwh && avgBarKwh > 0 ? avgBarKwh : null,
+          formatDetail: (b, v) =>
+            `${this._formatEnergyAmount(v).text}${b.cost !== null ? ` (${this._formatCurrency(b.cost)})` : ""}`,
+        })}
+
+        ${c.gasEnabled && c.gasCost !== null && c.totalCost !== null
+          ? html`
+              <div class="stats-comparison-card">
+                <div class="stats-comp-header">
+                  <span class="stats-chart-title">EV Charging vs. Gas Cost</span>
+                  ${c.gallonsEquiv !== null
+                    ? html`<span class="stats-pill-muted">${c.gallonsEquiv.toFixed(1)} gal avoided</span>`
+                    : ""}
+                </div>
+                <div class="stats-comp-row">
+                  <span class="stats-comp-label">EV Home</span>
+                  <div class="stats-comp-track">
+                    <div class="stats-comp-fill good" style="width:${evCostPct.toFixed(1)}%;"></div>
+                  </div>
+                  <span class="stats-comp-val">${this._formatCurrency(c.totalCost)}</span>
+                </div>
+                <div class="stats-comp-row">
+                  <span class="stats-comp-label">${c.comparisonMpg} MPG Gas</span>
+                  <div class="stats-comp-track">
+                    <div class="stats-comp-fill warn" style="width:${gasCostPct.toFixed(1)}%;"></div>
+                  </div>
+                  <span class="stats-comp-val">${this._formatCurrency(c.gasCost)}</span>
+                </div>
+                <div class="stats-footnote">
+                  Based on ${Math.round(stats.distance.total).toLocaleString()} ${stats.distUnit} driven • Gas price: ${gasSourceNote}
+                </div>
+              </div>
+            `
+          : ""}
+      </div>
+    `;
+  }
+
+  _renderStatsEfficiencyTab(stats) {
+    const eff = stats.efficiency;
+    const bat = stats.battery;
+    const c = stats.cost;
+    const distUnit = stats.distUnit || "mi";
+    const effUnit = stats.isKm ? "km/kWh" : "mi/kWh";
+    const whUnit = stats.isKm ? "Wh/km" : "Wh/mi";
+    const sym = this._getCurrencySymbol();
+
+    const formatCostPerDist = (val) => {
+      if (val === null || val === undefined || isNaN(val)) return "--";
+      if (sym === "$" && val < 1) {
+        return `${(val * 100).toFixed(1)}¢/${distUnit}`;
+      }
+      return `${sym}${val.toFixed(2)}/${distUnit}`;
+    };
+
+    const socMin = bat.minSoc !== null ? Math.max(0, Math.min(100, bat.minSoc)) : null;
+    const socAvg = bat.avgSoc !== null ? Math.max(0, Math.min(100, bat.avgSoc)) : null;
+    const socMax = bat.maxSoc !== null ? Math.max(0, Math.min(100, bat.maxSoc)) : null;
+
+    return html`
+      <div class="stats-tab-body">
+        <div class="stats-kpi-grid">
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Wall-to-Wheel Eff.</span>
+            <span class="stats-kpi-val">
+              ${eff.distPerKwh !== null
+                ? html`${eff.distPerKwh.toFixed(2)} <small>${effUnit}</small>`
+                : "--"}
+            </span>
+            <span class="stats-kpi-sub">
+              ${eff.whPerDist !== null
+                ? `${Math.round(eff.whPerDist)} ${whUnit}${
+                    eff.prevDistPerKwh !== null
+                      ? ` • ${stats.prevLabel}: ${eff.prevDistPerKwh.toFixed(2)}`
+                      : ""
+                  }`
+                : "Needs distance + energy data"}
+            </span>
+          </div>
+
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Cost per ${stats.isKm ? "km" : "Mile"}</span>
+            <span class="stats-kpi-val">${formatCostPerDist(c.costPerDist)}</span>
+            <span class="stats-kpi-sub">
+              ${c.gasCostPerDist !== null
+                ? `vs ${formatCostPerDist(c.gasCostPerDist)} gas`
+                : "Home charging energy cost"}
+            </span>
+          </div>
+
+          <div class="stats-kpi-card">
+            <span class="stats-kpi-label">Battery SoC Avg</span>
+            <span class="stats-kpi-val">
+              ${socAvg !== null ? html`${Math.round(socAvg)}<small>%</small>` : "--"}
+            </span>
+            <span class="stats-kpi-sub">
+              ${socMin !== null && socMax !== null
+                ? `Min ${Math.round(socMin)}% • Max ${Math.round(socMax)}%`
+                : "No SoC stats recorded"}
+            </span>
+          </div>
+
+          ${bat.avgAux12v !== null
+            ? html`
+                <div class="stats-kpi-card">
+                  <span class="stats-kpi-label">12V Aux Battery</span>
+                  <span class="stats-kpi-val">${Math.round(bat.avgAux12v)}<small>%</small></span>
+                  <span class="stats-kpi-sub">
+                    ${bat.minAux12v !== null ? `Period low: ${Math.round(bat.minAux12v)}%` : "Period mean"}
+                  </span>
+                </div>
+              `
+            : html`
+                <div class="stats-kpi-card">
+                  <span class="stats-kpi-label">Est. 100% Range</span>
+                  <span class="stats-kpi-val">
+                    ${bat.estFullRangeAvg !== null
+                      ? html`${Math.round(bat.estFullRangeAvg)} <small>${distUnit}</small>`
+                      : bat.estFullRangeCurrent !== null
+                      ? html`${Math.round(bat.estFullRangeCurrent)} <small>${distUnit}</small>`
+                      : "--"}
+                  </span>
+                  <span class="stats-kpi-sub">Period average at 100% SoC</span>
+                </div>
+              `}
+        </div>
+
+        ${this._renderRangeTrendChart(stats)}
+
+        ${socAvg !== null && socMin !== null && socMax !== null
+          ? html`
+              <div class="stats-comparison-card">
+                <div class="stats-comp-header">
+                  <span class="stats-chart-title">Battery SoC Comfort Band</span>
+                  <span class="stats-pill-muted">Ideal: 20% – 80%</span>
+                </div>
+                <div class="soc-band-track">
+                  <div class="soc-healthy-zone" style="left:20%; width:60%;"></div>
+                  <div
+                    class="soc-observed-span"
+                    style="left:${socMin.toFixed(1)}%; width:${Math.max(2, socMax - socMin).toFixed(1)}%;"
+                  ></div>
+                  <div
+                    class="soc-avg-marker"
+                    style="left:${socAvg.toFixed(1)}%;"
+                    title="Average SoC: ${Math.round(socAvg)}%"
+                  ></div>
+                </div>
+                <div class="soc-band-labels">
+                  <span>0%</span>
+                  <span>Min ${Math.round(socMin)}%</span>
+                  <span><strong>Avg ${Math.round(socAvg)}%</strong></span>
+                  <span>Max ${Math.round(socMax)}%</span>
+                  <span>100%</span>
+                </div>
+              </div>
+            `
+          : ""}
+
+        <div class="stats-footnote">
+          Wall-to-wheel efficiency includes ~10% AC charger losses and reflects home EVSE energy only (away DC fast charging is not included).
+        </div>
+      </div>
+    `;
+  }
+
+  _renderStatsModal(snapshots) {
+    if (!this._statsModalOpen) return "";
+    const vehicles = this._getVehicles();
+    const isMulti = vehicles.length > 1;
+    const scope = isMulti ? this._statsVehicleScope : vehicles[0]?.key || "all";
+
+    let activeStats = null;
+    if (scope === "all" && isMulti) {
+      const list = vehicles.map((v) => this._statsCache?.[`${v.key}::${this._statsPeriod}`]);
+      activeStats = this._aggregateFleetStats(list);
+    } else {
+      const targetVeh = vehicles.find((v) => v.key === scope) || vehicles[0];
+      activeStats = targetVeh
+        ? this._statsCache?.[`${targetVeh.key}::${this._statsPeriod}`] || null
+        : null;
+    }
+
+    const boundsFallback = this._getCalendarPeriodBounds(this._statsPeriod);
+    const titlePrefix =
+      scope === "all" && isMulti
+        ? "Fleet"
+        : (vehicles.find((v) => v.key === scope) || vehicles[0])?.title || "Vehicle";
+    const subLabel = `${activeStats?.periodLabel || boundsFallback.periodLabel} • ${
+      activeStats?.dateRangeLabel || boundsFallback.dateRangeLabel
+    }`;
+
+    return html`
+      <div
+        class="popup-overlay stats-overlay"
+        @click=${(ev) => {
+          if (ev.target === ev.currentTarget) this._closeStatsModal();
+        }}
+      >
+        <div
+          class="popup-content stats-modal"
+          @click=${(ev) => ev.stopPropagation()}
+          @touchstart=${this._handlePopupTouchStart}
+          @touchmove=${this._handlePopupTouchMove}
+          @touchend=${this._handlePopupTouchEnd}
+          @touchcancel=${this._handlePopupTouchCancel}
+        >
+          <div class="drag-handle"></div>
+
+          <div class="popup-header stats-popup-header">
+            <button
+              type="button"
+              class="close-button"
+              @click=${() => this._closeStatsModal()}
+              aria-label="Close"
+              title="Close"
+            >
+              <ha-ripple></ha-ripple>
+              <ha-icon icon="mdi:close"></ha-icon>
+            </button>
+
+            <div class="popup-header-left">
+              <div class="stats-header-icon">
+                <ha-icon icon="mdi:chart-line" style="--mdc-icon-size:19px;"></ha-icon>
+              </div>
+              <div class="popup-title-stack">
+                <h3>${titlePrefix} Stats</h3>
+                <div class="popup-header-sub">${subLabel}</div>
+              </div>
+            </div>
+
+            <div class="popup-header-actions">
+              <div class="stats-segmented" role="tablist" aria-label="Timeframe">
+                ${[
+                  { id: "week", label: "Week" },
+                  { id: "month", label: "Month" },
+                  { id: "year", label: "Year" },
+                ].map(
+                  (opt) => html`
+                    <button
+                      type="button"
+                      class="stats-seg-btn ${this._statsPeriod === opt.id ? "active" : ""}"
+                      @click=${() => this._setStatsPeriod(opt.id)}
+                    >
+                      ${opt.label}
+                    </button>
+                  `
+                )}
+              </div>
+              <button
+                type="button"
+                class="strip-circle-btn"
+                ?disabled=${this._statsLoading}
+                @click=${() => this._ensureStatsLoaded(this._statsPeriod, scope, true)}
+                title="Refresh Statistics"
+                aria-label="Refresh Statistics"
+              >
+                <ha-icon
+                  icon="${this._statsLoading ? "mdi:loading" : "mdi:refresh"}"
+                  class="${this._statsLoading ? "spin-fast" : ""}"
+                  style="--mdc-icon-size:15px;"
+                ></ha-icon>
+              </button>
+            </div>
+          </div>
+
+          ${isMulti
+            ? html`
+                <div class="vehicle-switcher-row">
+                  <button
+                    type="button"
+                    class="vehicle-switch-pill ${scope === "all" ? "active" : ""}"
+                    @click=${() => this._setStatsVehicleScope("all")}
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:car-multiple" style="--mdc-icon-size:14px;"></ha-icon>
+                    <span>All Vehicles</span>
+                  </button>
+                  ${snapshots.map(
+                    (s) => html`
+                      <button
+                        type="button"
+                        class="vehicle-switch-pill ${scope === s.vehCfg.key ? "active" : ""}"
+                        @click=${() => this._setStatsVehicleScope(s.vehCfg.key)}
+                      >
+                        <ha-ripple></ha-ripple>
+                        <ha-icon
+                          icon="${s.vehCfg.icon || "mdi:car-electric"}"
+                          style="--mdc-icon-size:14px;"
+                        ></ha-icon>
+                        <span>${s.vehCfg.title}</span>
+                      </button>
+                    `
+                  )}
+                </div>
+              `
+            : ""}
+
+          <div class="popup-tabs stats-tabs">
+            ${VEHICLE_STATS_TABS.map(
+              (t) => html`
+                <button
+                  type="button"
+                  class="popup-tab ${this._statsTab === t.id ? "active-tab" : ""}"
+                  @click=${() => this._setStatsTab(t.id)}
+                >
+                  <ha-ripple></ha-ripple>
+                  <ha-icon icon="${t.icon}"></ha-icon>
+                  <span>${t.label}</span>
+                </button>
+              `
+            )}
+          </div>
+
+          <div class="modal-scroll-area thin-scroll">
+            ${this._statsError && !activeStats
+              ? html`
+                  <div class="stats-empty-card">
+                    <ha-icon icon="mdi:alert-circle-outline" style="--mdc-icon-size:28px; color:var(--m3-danger);"></ha-icon>
+                    <div class="stats-empty-title">Couldn't Load Statistics</div>
+                    <div class="stats-empty-sub">${this._statsError}</div>
+                    <button
+                      type="button"
+                      class="stats-retry-btn"
+                      @click=${() => this._ensureStatsLoaded(this._statsPeriod, scope, true)}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                `
+              : this._statsLoading && !activeStats
+              ? html`
+                  <div class="stats-loading-box">
+                    <ha-icon icon="mdi:loading" class="spin-fast" style="--mdc-icon-size:26px; color:var(--m3-primary);"></ha-icon>
+                    <span>Loading ${boundsFallback.periodLabel.toLowerCase()} statistics...</span>
+                  </div>
+                `
+              : activeStats
+              ? this._statsTab === "charging"
+                ? this._renderStatsChargingTab(activeStats)
+                : this._statsTab === "efficiency"
+                ? this._renderStatsEfficiencyTab(activeStats)
+                : this._renderStatsDrivingTab(activeStats)
+              : html`
+                  <div class="stats-empty-card">
+                    <ha-icon icon="mdi:chart-line" style="--mdc-icon-size:28px; color:var(--m3-on-surface-variant);"></ha-icon>
+                    <div class="stats-empty-title">No Statistics Available</div>
+                    <div class="stats-empty-sub">
+                      Ensure your odometer or charger energy sensors are recording long-term statistics in Home Assistant.
+                    </div>
+                  </div>
+                `}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
   // MAIN RENDER
   // =========================================================================
 
@@ -4863,17 +7017,38 @@ class PassableVehicleCard extends LitElement {
                     ></ha-icon>
                     ${c.title || "Vehicle"}
                   </h1>
-                  <span class="header-state-chip ${activeSnap.stateTone}">
-                    ${activeSnap.isCharging
-                      ? "CHARGING"
-                      : activeSnap.isEngineOn
-                      ? "DRIVING"
-                      : activeSnap.isClimateOn
-                      ? "CLIMATE ON"
-                      : activeSnap.isPlugged
-                      ? "PLUGGED"
-                      : "IDLE"}
-                  </span>
+                  <div class="header-right-actions">
+                    ${c.show_stats_button !== false && (c.show_summary_strip === false || isFullMode)
+                      ? html`
+                          <button
+                            type="button"
+                            class="strip-circle-btn"
+                            @click=${(e) =>
+                              this._handleStatsButtonClick(
+                                snapshots.length > 1 ? "all" : activeSnap.idx,
+                                "driving",
+                                e
+                              )}
+                            title="Open Vehicle Stats"
+                            aria-label="Open Vehicle Stats"
+                          >
+                            <ha-ripple></ha-ripple>
+                            <ha-icon icon="mdi:chart-line" style="--mdc-icon-size:16px;"></ha-icon>
+                          </button>
+                        `
+                      : ""}
+                    <span class="header-state-chip ${activeSnap.stateTone}">
+                      ${activeSnap.isCharging
+                        ? "CHARGING"
+                        : activeSnap.isEngineOn
+                        ? "DRIVING"
+                        : activeSnap.isClimateOn
+                        ? "CLIMATE ON"
+                        : activeSnap.isPlugged
+                        ? "PLUGGED"
+                        : "IDLE"}
+                    </span>
+                  </div>
                 </div>
                 <div class="header-subtitle-row">
                   <p class="subtitle">${headerSubtext}</p>
@@ -4950,6 +7125,7 @@ class PassableVehicleCard extends LitElement {
             `}
 
         ${this._renderModal(snapshots)}
+        ${this._renderStatsModal(snapshots)}
 
         <div
           class="toast tone-${toastTone} ${this._toastMsg ? "show" : ""}"
@@ -5744,7 +7920,7 @@ class PassableVehicleCard extends LitElement {
         position: relative;
         z-index: 1;
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
         gap: 6px;
         margin-top: 4px;
         padding-top: 7px;
@@ -5773,18 +7949,23 @@ class PassableVehicleCard extends LitElement {
         transform: scale(0.97);
       }
       .t-mini-label {
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 600;
         color: var(--m3-on-surface-variant);
+        white-space: nowrap;
       }
       .t-mini-val {
         font-size: 12.5px;
         font-weight: 800;
         font-variant-numeric: tabular-nums;
         color: var(--m3-on-surface);
+        white-space: nowrap;
       }
       .t-mini-val.tone-good {
         color: var(--m3-good);
+      }
+      .t-mini-val.tone-accent {
+        color: var(--m3-primary);
       }
       .t-mini-val.tone-danger {
         color: var(--m3-danger);
@@ -7450,7 +9631,379 @@ class PassableVehicleCard extends LitElement {
         border-color: var(--m3-primary);
       }
 
+      /* ===================================================================== */
+      /* HEADER ACTIONS & DEDICATED VEHICLE STATS MODAL (M3E)                  */
+      /* ===================================================================== */
+      .header-right-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .popup-overlay.stats-overlay {
+        z-index: 10002;
+      }
+      .popup-content.stats-modal {
+        max-width: 560px;
+      }
+      .stats-popup-header {
+        flex-wrap: wrap;
+        row-gap: 8px;
+      }
+      .stats-header-icon {
+        width: 36px;
+        height: 36px;
+        border-radius: var(--m3-radius-md);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        background: var(--m3-primary-container);
+        color: var(--m3-on-primary-container);
+      }
+      .stats-segmented {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 3px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-surface-low);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+      }
+      .stats-seg-btn {
+        border: none;
+        background: transparent;
+        color: var(--m3-on-surface-variant);
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 700;
+        padding: 5px 10px;
+        border-radius: var(--m3-radius-full);
+        cursor: pointer;
+        transition: background var(--m3-effects-fast), color var(--m3-effects-fast), transform var(--m3-spatial-fast);
+      }
+      .stats-seg-btn:hover {
+        color: var(--m3-on-surface);
+        background: var(--m3-state-hover);
+      }
+      .stats-seg-btn:active {
+        transform: scale(0.94);
+      }
+      .stats-seg-btn.active {
+        background: var(--m3-primary-container);
+        color: var(--m3-on-primary-container);
+      }
+      .popup-tabs.stats-tabs {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .stats-tab-body {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .stats-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .stats-kpi-card {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 11px 13px;
+        border-radius: var(--m3-radius-lg);
+        background: var(--m3-surface);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+        min-width: 0;
+      }
+      .stats-kpi-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--m3-on-surface-variant);
+        letter-spacing: 0.01em;
+      }
+      .stats-kpi-val {
+        font-size: 19px;
+        font-weight: 800;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+        color: var(--m3-on-surface);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .stats-kpi-val small {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--m3-on-surface-variant);
+      }
+      .stats-kpi-val.tone-good {
+        color: var(--m3-good);
+      }
+      .stats-kpi-val.tone-warn {
+        color: var(--m3-warn);
+      }
+      .stats-kpi-sub {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px;
+        font-size: 11px;
+        color: var(--m3-on-surface-variant);
+        font-variant-numeric: tabular-nums;
+        line-height: 1.3;
+      }
+      .stats-delta-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: var(--m3-radius-full);
+        font-size: 10.5px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .stats-delta-pill.accent {
+        background: color-mix(in srgb, var(--m3-primary) 16%, transparent);
+        color: var(--m3-primary);
+      }
+      .stats-delta-pill.good {
+        background: color-mix(in srgb, var(--m3-good) 16%, transparent);
+        color: var(--m3-good);
+      }
+      .stats-delta-pill.warn {
+        background: color-mix(in srgb, var(--m3-warn) 18%, transparent);
+        color: var(--m3-warn);
+      }
+      .stats-delta-pill.neutral {
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface-variant);
+      }
+      .stats-chart-card,
+      .stats-comparison-card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px 14px;
+        border-radius: var(--m3-radius-lg);
+        background: var(--m3-surface);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+      }
+      .stats-chart-header,
+      .stats-comp-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .stats-chart-title {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--m3-on-surface);
+      }
+      .stats-inspector-pill,
+      .stats-pill-muted {
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        padding: 3px 8px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-surface-high);
+        color: var(--m3-on-surface-variant);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 45%, transparent);
+      }
+      .stats-inspector-pill strong {
+        color: var(--m3-on-surface);
+      }
+      .stats-svg-wrap {
+        width: 100%;
+        overflow: hidden;
+      }
+      .stats-bar-svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      .stats-axis-text {
+        font-size: 10px;
+        font-weight: 600;
+        fill: var(--m3-on-surface-variant);
+        font-variant-numeric: tabular-nums;
+      }
+      .stats-axis-text.active {
+        fill: var(--m3-on-surface);
+        font-weight: 800;
+      }
+      .stats-chart-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 10.5px;
+        color: var(--m3-on-surface-variant);
+      }
+      .stats-chart-empty {
+        padding: 20px 10px;
+        text-align: center;
+        font-size: 12px;
+        color: var(--m3-on-surface-variant);
+      }
+      .stats-comp-row {
+        display: grid;
+        grid-template-columns: 82px 1fr auto;
+        align-items: center;
+        gap: 10px;
+      }
+      .stats-comp-label {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--m3-on-surface-variant);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .stats-comp-track {
+        height: 10px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-surface-highest);
+        overflow: hidden;
+      }
+      .stats-comp-fill {
+        height: 100%;
+        border-radius: var(--m3-radius-full);
+        transition: width var(--m3-spatial-default);
+      }
+      .stats-comp-fill.primary {
+        background: var(--m3-primary);
+      }
+      .stats-comp-fill.good {
+        background: var(--m3-good);
+      }
+      .stats-comp-fill.warn {
+        background: var(--m3-warn);
+      }
+      .stats-comp-fill.muted {
+        background: color-mix(in srgb, var(--m3-on-surface-variant) 48%, transparent);
+      }
+      .stats-comp-val {
+        font-size: 12px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: var(--m3-on-surface);
+        white-space: nowrap;
+      }
+      .soc-band-track {
+        position: relative;
+        height: 14px;
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-surface-highest);
+        overflow: visible;
+        margin: 6px 0 4px;
+      }
+      .soc-healthy-zone {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        background: color-mix(in srgb, var(--m3-good) 20%, transparent);
+        border-left: 1px dashed color-mix(in srgb, var(--m3-good) 55%, transparent);
+        border-right: 1px dashed color-mix(in srgb, var(--m3-good) 55%, transparent);
+      }
+      .soc-observed-span {
+        position: absolute;
+        top: 3px;
+        bottom: 3px;
+        border-radius: var(--m3-radius-full);
+        background: color-mix(in srgb, var(--m3-primary) 55%, transparent);
+      }
+      .soc-avg-marker {
+        position: absolute;
+        top: -2px;
+        width: 6px;
+        height: 18px;
+        margin-left: -3px;
+        border-radius: 3px;
+        background: var(--m3-primary);
+        border: 1.5px solid var(--m3-surface-high);
+      }
+      .soc-band-labels {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 10.5px;
+        color: var(--m3-on-surface-variant);
+        font-variant-numeric: tabular-nums;
+      }
+      .soc-band-labels strong {
+        color: var(--m3-on-surface);
+      }
+      .stats-footnote {
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--m3-on-surface-variant);
+        opacity: 0.88;
+      }
+      .stats-loading-box,
+      .stats-empty-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 32px 18px;
+        text-align: center;
+        border-radius: var(--m3-radius-lg);
+        background: var(--m3-surface);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+        color: var(--m3-on-surface-variant);
+        font-size: 12.5px;
+      }
+      .stats-empty-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--m3-on-surface);
+      }
+      .stats-empty-sub {
+        font-size: 12px;
+        max-width: 340px;
+        line-height: 1.45;
+      }
+      .stats-empty-sub code {
+        font-size: 11px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--m3-surface-highest);
+        color: var(--m3-on-surface);
+      }
+      .stats-retry-btn {
+        margin-top: 4px;
+        border: none;
+        border-radius: var(--m3-radius-full);
+        padding: 7px 18px;
+        background: var(--m3-primary-container);
+        color: var(--m3-on-primary-container);
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
       @media (max-width: 768px) {
+        .stats-kpi-val {
+          font-size: 17px;
+        }
+        .stats-popup-header .popup-header-actions {
+          width: 100%;
+          justify-content: space-between;
+          margin-left: 0;
+        }
+        .stats-segmented {
+          flex: 1;
+          justify-content: space-between;
+        }
+        .stats-seg-btn {
+          flex: 1;
+          text-align: center;
+        }
         .popup-overlay {
           align-items: flex-end;
           padding: 0;
@@ -8048,6 +10601,18 @@ class PassableVehicleCardEditor extends LitElement {
 
           <div class="toggle-row">
             <div class="label-group">
+              <span class="label">Show Vehicle Stats Button</span>
+              <span class="help-text">Dedicated chart icon in top strip & Command Center header (matches HVAC)</span>
+            </div>
+            <ha-switch
+              .checked=${c.show_stats_button !== false}
+              .configValue=${"show_stats_button"}
+              @change=${this._valueChanged}
+            ></ha-switch>
+          </div>
+
+          <div class="toggle-row">
+            <div class="label-group">
               <span class="label">Show 24h Battery Sparkline</span>
               <span class="help-text">Subtle historical battery/fuel curve behind summary tile</span>
             </div>
@@ -8336,6 +10901,90 @@ class PassableVehicleCardEditor extends LitElement {
             )}
           </div>
         </div>
+
+        <details class="advanced-section">
+          <summary>Stats, Energy &amp; Cost Configuration</summary>
+          <div class="details-content">
+            ${this._renderEntityPicker(
+              "evse_energy_entity",
+              "EVSE / Wall Charger Energy Sensor (Wh / kWh)",
+              ["sensor"],
+              "Cumulative charger energy sensor (e.g. SPAN Net/Consumed Energy). Auto-discovered from EVSE power if left blank."
+            )}
+            ${this._renderEntityPicker(
+              "energy_rate_entity",
+              "Electricity Rate Sensor ($/kWh)",
+              ["sensor", "input_number", "number"],
+              "Live utility import rate sensor (e.g. National Grid Electric Import Rate). Auto-discovered if left blank."
+            )}
+            <div class="option-row">
+              <label class="label">Static Electricity Rate Fallback ($/kWh)</label>
+              <input
+                type="number"
+                step="0.001"
+                min="0"
+                class="input-text"
+                .value=${c.energy_rate !== undefined ? c.energy_rate : ""}
+                .configValue=${"energy_rate"}
+                @input=${this._valueChanged}
+                placeholder="0.37"
+              />
+              <span class="help-text">Used only when no live Electricity Rate Sensor is available.</span>
+            </div>
+
+            <h4 class="section-header">Equivalent Gas Comparison</h4>
+            <div class="toggle-row">
+              <div class="label-group">
+                <span class="label">Show Equivalent Gas Savings</span>
+                <span class="help-text">Compare home EV charging cost against equivalent gas cost for miles driven</span>
+              </div>
+              <ha-switch
+                .checked=${c.show_gas_savings !== false}
+                .configValue=${"show_gas_savings"}
+                @change=${this._valueChanged}
+              ></ha-switch>
+            </div>
+            ${c.show_gas_savings !== false
+              ? html`
+                  ${this._renderEntityPicker(
+                    "gas_price_entity",
+                    "Optional Live Gas Price Sensor ($/gal)",
+                    ["sensor", "input_number", "number"],
+                    "Optional HA sensor (e.g. GasBuddy / AAA integration or input_number helper). Overrides static price below."
+                  )}
+                  <div class="profile-settings-grid">
+                    <div class="sub-col">
+                      <label class="sub-label">Static Gas Price ($/gal)</label>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0"
+                        class="input-text"
+                        .value=${c.gas_price !== undefined ? c.gas_price : ""}
+                        .configValue=${"gas_price"}
+                        @input=${this._valueChanged}
+                        placeholder="3.50"
+                      />
+                    </div>
+                    <div class="sub-col">
+                      <label class="sub-label">Comparison Vehicle MPG</label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="5"
+                        max="100"
+                        class="input-text"
+                        .value=${c.comparison_mpg !== undefined ? c.comparison_mpg : ""}
+                        .configValue=${"comparison_mpg"}
+                        @input=${this._valueChanged}
+                        placeholder="25"
+                      />
+                    </div>
+                  </div>
+                `
+              : ""}
+          </div>
+        </details>
 
         <details class="advanced-section">
           <summary>Advanced Entity & Image Overrides</summary>
