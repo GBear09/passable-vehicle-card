@@ -5,6 +5,14 @@ All notable changes to **Passable Vehicle Card** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.0] - 2026-12-15
+
+### Added
+- **Period-Actual Solar Export Credit Offset**: Automatically accounts for excess solar energy generated above non-EV home consumption over the selected calendar window (`This Week`, `This Month`, or `This Year`), crediting exported excess kWh at your utility's actual export rate (`export_rate_entity` / `export_rate`) rather than assuming a 1:1 offset with retail import rates:
+  - Formula: `non_ev_home = max(0, total_home - ev_kwh)`, `excess_solar = max(0, solar - non_ev_home)`, `offset_kwh = min(ev_kwh, excess_solar)`, `net_cost = (ev_kwh × import_rate) - (offset_kwh × export_rate)`.
+  - Auto-discovers `solar_energy_entity`, `home_energy_entity`, and `export_rate_entity` (all configurable or toggleable off via `enable_solar_offset` under **Stats, Energy & Cost Configuration** in the Visual Editor).
+  - Adds a **Solar Export Credit Offset** breakdown card inside **Charge & Cost** showing solar vs. non-EV home load, gross EV import cost, export credit applied, net out-of-pocket cost, effective `$/kWh`, and the import/export spread — and applies net cost automatically to per-bar inspectors, **EV vs. Equivalent Gas Savings**, **Cost per Mile**, and multi-vehicle **Fleet** totals (without double-counting shared whole-home solar/home sensors).
+
 ## [2.7.2] - 2026-12-14
 
 ### Changed

@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.7.2
+ * Version: 2.8.0
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -11,7 +11,7 @@
  * interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.7.2";
+const CARD_VERSION = "2.8.0";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -71,6 +71,9 @@ const PER_VEHICLE_ENTITY_KEYS = [
   "evse_power_entity",
   "evse_energy_entity",
   "energy_rate_entity",
+  "export_rate_entity",
+  "solar_energy_entity",
+  "home_energy_entity",
   "gas_price_entity",
   "tire_pressure_entity",
   "hood_entity",
@@ -303,6 +306,7 @@ class PassableVehicleCard extends LitElement {
       show_footer_strip: config.show_footer_strip !== false,
       show_stats_button: config.show_stats_button !== false,
       show_gas_savings: config.show_gas_savings !== false,
+      enable_solar_offset: config.enable_solar_offset !== false,
       show_sparkline: config.show_sparkline === true,
       sparkline_hours: Number(config.sparkline_hours) || 24,
       auto_expand_map_away: config.auto_expand_map_away !== false,
@@ -474,6 +478,11 @@ class PassableVehicleCard extends LitElement {
           sparkline_hours: c.sparkline_hours,
           energy_rate_entity: c.energy_rate_entity,
           energy_rate: c.energy_rate,
+          export_rate_entity: c.export_rate_entity,
+          export_rate: c.export_rate,
+          solar_energy_entity: c.solar_energy_entity,
+          home_energy_entity: c.home_energy_entity,
+          enable_solar_offset: c.enable_solar_offset,
           gas_price_entity: c.gas_price_entity,
           gas_price: c.gas_price,
           comparison_mpg: c.comparison_mpg,
@@ -731,6 +740,43 @@ class PassableVehicleCard extends LitElement {
           "electric_rate",
           "kwh_rate",
           "utility_rate",
+        ],
+      },
+      export_rate: {
+        domains: ["sensor", "input_number", "number"],
+        shared: true,
+        patterns: [
+          "electric_export_rate",
+          "electricity_export_rate",
+          "energy_export_rate",
+          "grid_export_rate",
+          "solar_export_rate",
+          "feed_in_tariff",
+          "export_rate",
+        ],
+      },
+      solar_energy: {
+        domains: ["sensor"],
+        shared: true,
+        patterns: [
+          "solar_panels_kwh",
+          "solar_energy",
+          "solar_production",
+          "solar_generation",
+          "pv_energy",
+          "pv_generation",
+        ],
+      },
+      home_energy: {
+        domains: ["sensor"],
+        shared: true,
+        patterns: [
+          "total_home_energy",
+          "home_energy_consumption",
+          "home_consumption",
+          "house_energy",
+          "total_house_energy",
+          "home_energy",
         ],
       },
       gas_price: {
@@ -1009,7 +1055,7 @@ class PassableVehicleCard extends LitElement {
                 objId.includes("charging");
               if (!isChargerLike) return false;
             }
-            if (key === "energy_rate" || key === "gas_price") {
+            if (key === "energy_rate" || key === "export_rate" || key === "gas_price") {
               const u = String(
                 this.hass.states[id]?.attributes?.unit_of_measurement || ""
               ).toLowerCase();
@@ -1019,6 +1065,29 @@ class PassableVehicleCard extends LitElement {
               if (key === "gas_price" && (objId.includes("natural_gas") || objId.includes("gas_rate"))) {
                 return false;
               }
+            }
+            if (key === "solar_energy" || key === "home_energy") {
+              if (
+                objId.includes("forecast") ||
+                objId.includes("remaining") ||
+                objId.includes("daily") ||
+                objId.includes("weekly") ||
+                objId.includes("monthly") ||
+                objId.includes("today") ||
+                objId.includes("power")
+              ) {
+                return false;
+              }
+              const attrs = this.hass.states[id]?.attributes || {};
+              const u = String(attrs.unit_of_measurement || "").toLowerCase();
+              const sc = String(attrs.state_class || "").toLowerCase();
+              const isEnergy =
+                attrs.device_class === "energy" ||
+                u === "wh" ||
+                u === "kwh" ||
+                u === "mwh";
+              if (!isEnergy) return false;
+              if (sc && sc !== "total" && sc !== "total_increasing") return false;
             }
             return objId === pattern || objId.endsWith(`_${pattern}`);
           });
@@ -1602,6 +1671,32 @@ class PassableVehicleCard extends LitElement {
     return { rate: null, source: null, entityId: null, label: null };
   }
 
+  _resolveExportRate(vehCfg, entities, importRate = null) {
+    const expId = entities?.export_rate;
+    if (expId && this.hass?.states?.[expId]) {
+      const val = parseFloat(this.hass.states[expId].state);
+      if (!isNaN(val) && val >= 0) {
+        return {
+          rate: val,
+          source: "entity",
+          entityId: expId,
+          label: this.hass.states[expId].attributes?.friendly_name || expId,
+        };
+      }
+    }
+    const rawCfg = vehCfg?.export_rate ?? this.config?.export_rate;
+    if (rawCfg !== undefined && rawCfg !== "" && rawCfg !== null) {
+      const cfgVal = parseFloat(rawCfg);
+      if (!isNaN(cfgVal) && cfgVal >= 0) {
+        return { rate: cfgVal, source: "config", entityId: null, label: "Configured export rate" };
+      }
+    }
+    if (importRate !== null && !isNaN(importRate) && importRate > 0) {
+      return { rate: importRate, source: "import_fallback", entityId: null, label: "Import rate (1:1)" };
+    }
+    return { rate: null, source: null, entityId: null, label: null };
+  }
+
   _resolveGasComparison(vehCfg, entities) {
     const showGas = (vehCfg?.show_gas_savings ?? this.config?.show_gas_savings) !== false;
     const rawMpg = vehCfg?.comparison_mpg ?? this.config?.comparison_mpg;
@@ -1929,12 +2024,22 @@ class PassableVehicleCard extends LitElement {
 
     try {
       const bounds = this._getCalendarPeriodBounds(period);
+      const solarEnabled =
+        (vehCfg?.enable_solar_offset ?? this.config?.enable_solar_offset) !== false;
+      const canQuerySolar = Boolean(
+        !opts.silent &&
+          solarEnabled &&
+          entities.evse_energy &&
+          entities.solar_energy &&
+          entities.home_energy
+      );
       const statIds = [
         entities.odometer,
         entities.evse_energy,
         entities.battery,
         entities.range,
         entities.aux_battery,
+        ...(canQuerySolar ? [entities.solar_energy, entities.home_energy] : []),
       ].filter(Boolean);
 
       let statsRes = {};
@@ -1989,6 +2094,7 @@ class PassableVehicleCard extends LitElement {
       });
 
       const rateInfo = this._resolveEnergyRate(vehCfg, entities);
+      const exportInfo = this._resolveExportRate(vehCfg, entities, rateInfo.rate);
       const gasInfo = this._resolveGasComparison(vehCfg, entities);
       const totalKwh = energyCalc.total;
       const prevTotalKwh = energyCalc.prevTotal;
@@ -2006,14 +2112,95 @@ class PassableVehicleCard extends LitElement {
         null
       );
 
-      const energyBucketsWithCost = energyCalc.buckets.map((b) => ({
-        ...b,
-        kwh: b.value,
-        cost: rateInfo.rate !== null ? b.value * rateInfo.rate : null,
-      }));
+      // Period-actual excess solar export credit calculation (over selected calendar window)
+      let solarStats = {
+        enabled: solarEnabled,
+        active: false,
+        solarKwh: null,
+        homeKwh: null,
+        nonEvHomeKwh: null,
+        excessSolarKwh: 0,
+        offsetKwh: 0,
+        solarCredit: 0,
+        exportRate: exportInfo.rate,
+        exportSource: exportInfo.source,
+        exportLabel: exportInfo.label,
+        spreadPerKwh:
+          rateInfo.rate !== null && exportInfo.rate !== null
+            ? Math.max(0, rateInfo.rate - exportInfo.rate)
+            : null,
+        solarEntityId: entities.solar_energy || null,
+        homeEntityId: entities.home_energy || null,
+      };
+      let solarCalc = null;
+      let homeCalc = null;
+      if (canQuerySolar) {
+        const solarRows = statsRes?.[entities.solar_energy] || [];
+        const homeRows = statsRes?.[entities.home_energy] || [];
+        const liveSolar = parseFloat(this.hass.states?.[entities.solar_energy]?.state);
+        const liveHome = parseFloat(this.hass.states?.[entities.home_energy]?.state);
+        solarCalc = this._computePeriodDeltas(solarRows, bounds, {
+          mode: "energy",
+          scale: this._getEnergyScaleToKwh(entities.solar_energy),
+          liveState: !isNaN(liveSolar) ? liveSolar : null,
+          maxPlausibleBucket: bounds.granularity === "month" ? 8000 : 400,
+        });
+        homeCalc = this._computePeriodDeltas(homeRows, bounds, {
+          mode: "energy",
+          scale: this._getEnergyScaleToKwh(entities.home_energy),
+          liveState: !isNaN(liveHome) ? liveHome : null,
+          maxPlausibleBucket: bounds.granularity === "month" ? 12000 : 600,
+        });
+        if (solarCalc.hasData && homeCalc.hasData) {
+          const solarKwh = solarCalc.total;
+          const homeKwh = homeCalc.total;
+          const nonEvHomeKwh = Math.max(0, homeKwh - totalKwh);
+          const excessSolarKwh = Math.max(0, solarKwh - nonEvHomeKwh);
+          const offsetKwh = Math.min(totalKwh, excessSolarKwh);
+          const solarCredit =
+            exportInfo.rate !== null && offsetKwh > 0 ? offsetKwh * exportInfo.rate : 0;
+          solarStats = {
+            ...solarStats,
+            active: true,
+            solarKwh,
+            homeKwh,
+            nonEvHomeKwh,
+            excessSolarKwh,
+            offsetKwh,
+            solarCredit,
+          };
+        }
+      }
 
-      // Cost & Equivalent Gas Savings
-      const totalCost = rateInfo.rate !== null ? totalKwh * rateInfo.rate : null;
+      const energyBucketsWithCost = energyCalc.buckets.map((b, i) => {
+        const gross = rateInfo.rate !== null ? b.value * rateInfo.rate : null;
+        let bucketCredit = 0;
+        let bucketOffsetKwh = 0;
+        if (solarStats.active && solarCalc && homeCalc && !b.isFuture) {
+          const bSolar = solarCalc.buckets[i]?.value || 0;
+          const bHome = homeCalc.buckets[i]?.value || 0;
+          const bNonEv = Math.max(0, bHome - b.value);
+          const bExcess = Math.max(0, bSolar - bNonEv);
+          bucketOffsetKwh = Math.min(b.value, bExcess);
+          bucketCredit = exportInfo.rate !== null ? bucketOffsetKwh * exportInfo.rate : 0;
+        }
+        const net = gross !== null ? Math.max(0, gross - bucketCredit) : null;
+        return {
+          ...b,
+          kwh: b.value,
+          grossCost: gross,
+          solarCredit: bucketCredit,
+          solarOffsetKwh: bucketOffsetKwh,
+          cost: net,
+        };
+      });
+
+      // Cost & Equivalent Gas Savings (net of period-actual excess solar export credits)
+      const grossCost = rateInfo.rate !== null ? totalKwh * rateInfo.rate : null;
+      const totalCost =
+        grossCost !== null ? Math.max(0, grossCost - (solarStats.active ? solarStats.solarCredit : 0)) : null;
+      const effectiveRate =
+        totalCost !== null && totalKwh > 0.5 ? totalCost / totalKwh : rateInfo.rate;
       const prevTotalCost =
         rateInfo.rate !== null && prevTotalKwh !== null ? prevTotalKwh * rateInfo.rate : null;
       const distMiles = isKm ? distTotal * 0.621371 : distTotal;
@@ -2027,6 +2214,8 @@ class PassableVehicleCard extends LitElement {
         gasCost !== null && totalCost !== null ? gasCost - totalCost : null;
       const costPerDist =
         totalCost !== null && distTotal > 5 ? totalCost / distTotal : null;
+      const grossCostPerDist =
+        grossCost !== null && distTotal > 5 ? grossCost / distTotal : null;
       const gasCostPerDist =
         gasCost !== null && distTotal > 5 ? gasCost / distTotal : null;
 
@@ -2182,11 +2371,14 @@ class PassableVehicleCard extends LitElement {
           buckets: energyBucketsWithCost,
         },
         cost: {
+          grossCost,
           totalCost,
+          effectiveRate,
           prevTotalCost,
           rate: rateInfo.rate,
           rateSource: rateInfo.source,
           rateLabel: rateInfo.label,
+          solar: solarStats,
           gasEnabled: gasInfo.enabled,
           gasCost,
           gasSavings,
@@ -2196,6 +2388,7 @@ class PassableVehicleCard extends LitElement {
           gasLabel: gasInfo.label,
           comparisonMpg: gasInfo.comparisonMpg,
           costPerDist,
+          grossCostPerDist,
           gasCostPerDist,
         },
         efficiency: {
@@ -2279,8 +2472,31 @@ class PassableVehicleCard extends LitElement {
     const elapsedMonths =
       first.granularity === "month" ? new Date().getMonth() + 1 : null;
 
-    const totalCost = sumOpt(valid.map((x) => x.cost.totalCost));
+    const grossCost = sumOpt(valid.map((x) => x.cost.grossCost ?? x.cost.totalCost));
     const prevTotalCost = sumOpt(valid.map((x) => x.cost.prevTotalCost));
+    // Shared whole-home solar/home sensors must not be double-counted across vehicles
+    const solarBase = valid.find((x) => x.cost?.solar?.active)?.cost?.solar || first.cost?.solar;
+    let fleetSolar = solarBase ? { ...solarBase } : null;
+    if (fleetSolar?.active && fleetSolar.solarKwh !== null && fleetSolar.homeKwh !== null) {
+      const nonEvHomeKwh = Math.max(0, fleetSolar.homeKwh - totalKwh);
+      const excessSolarKwh = Math.max(0, fleetSolar.solarKwh - nonEvHomeKwh);
+      const offsetKwh = Math.min(totalKwh, excessSolarKwh);
+      const solarCredit =
+        fleetSolar.exportRate !== null && offsetKwh > 0 ? offsetKwh * fleetSolar.exportRate : 0;
+      fleetSolar = {
+        ...fleetSolar,
+        nonEvHomeKwh,
+        excessSolarKwh,
+        offsetKwh,
+        solarCredit,
+      };
+    }
+    const totalCost =
+      grossCost !== null
+        ? Math.max(0, grossCost - (fleetSolar?.active ? fleetSolar.solarCredit || 0 : 0))
+        : null;
+    const effectiveRate =
+      totalCost !== null && totalKwh > 0.5 ? totalCost / totalKwh : first.cost.rate;
     const gasCost = sumOpt(valid.map((x) => x.cost.gasCost));
     const gallonsEquiv = sumOpt(valid.map((x) => x.cost.gallonsEquiv));
     const gasSavings = gasCost !== null && totalCost !== null ? gasCost - totalCost : null;
@@ -2327,12 +2543,16 @@ class PassableVehicleCard extends LitElement {
       },
       cost: {
         ...first.cost,
+        grossCost,
         totalCost,
+        effectiveRate,
         prevTotalCost,
+        solar: fleetSolar,
         gasCost,
         gasSavings,
         gallonsEquiv,
         costPerDist: totalCost !== null && totalDist > 5 ? totalCost / totalDist : null,
+        grossCostPerDist: grossCost !== null && totalDist > 5 ? grossCost / totalDist : null,
         gasCostPerDist: gasCost !== null && totalDist > 5 ? gasCost / totalDist : null,
       },
       efficiency: {
@@ -6501,9 +6721,15 @@ class PassableVehicleCard extends LitElement {
         : null;
 
     const sym = this._getCurrencySymbol();
+    const solar = c.solar || {};
+    const hasSolarCredit = Boolean(solar.active && solar.offsetKwh >= 0.5 && solar.solarCredit > 0.005);
     const rateNote =
       c.rate !== null
-        ? `@ ${sym}${c.rate.toFixed(3)}/kWh${c.rateSource === "entity" ? " • Live" : " • Static"}`
+        ? hasSolarCredit
+          ? `Eff. ${sym}${(c.effectiveRate ?? c.rate).toFixed(3)}/kWh • −${this._formatCurrency(solar.solarCredit)} solar`
+          : solar.active
+          ? `@ ${sym}${c.rate.toFixed(3)}/kWh • 0 kWh excess solar`
+          : `@ ${sym}${c.rate.toFixed(3)}/kWh${c.rateSource === "entity" ? " • Live" : " • Static"}`
         : "Set rate or entity in editor";
 
     const gasSourceNote =
@@ -6527,7 +6753,7 @@ class PassableVehicleCard extends LitElement {
           </div>
 
           <div class="stats-kpi-card">
-            <span class="stats-kpi-label">Est. Charging Cost</span>
+            <span class="stats-kpi-label">${solar.active ? "Net Charging Cost" : "Est. Charging Cost"}</span>
             <span class="stats-kpi-val">${c.totalCost !== null ? this._formatCurrency(c.totalCost) : "--"}</span>
             <span class="stats-kpi-sub">${rateNote}</span>
           </div>
@@ -6588,8 +6814,61 @@ class PassableVehicleCard extends LitElement {
           barColor: "var(--m3-good)",
           avgValue: avgBarKwh && avgBarKwh > 0 ? avgBarKwh : null,
           formatDetail: (b, v) =>
-            `${this._formatEnergyAmount(v).text}${b.cost !== null ? ` (${this._formatCurrency(b.cost)})` : ""}`,
+            `${this._formatEnergyAmount(v).text}${
+              b.cost !== null
+                ? b.solarCredit > 0.01
+                  ? ` (${this._formatCurrency(b.cost)} net • −${this._formatCurrency(b.solarCredit)} solar)`
+                  : ` (${this._formatCurrency(b.cost)})`
+                : ""
+            }`,
         })}
+
+        ${solar.active && c.grossCost !== null
+          ? html`
+              <div class="stats-comparison-card">
+                <div class="stats-comp-header">
+                  <span class="stats-chart-title">Solar Export Credit Offset</span>
+                  <span class="stats-pill-muted">
+                    ${solar.offsetKwh >= 0.5
+                      ? `${this._formatEnergyAmount(solar.offsetKwh).text} offset`
+                      : "0 kWh excess"}
+                  </span>
+                </div>
+                <div class="solar-breakdown-list">
+                  <div class="solar-breakdown-row">
+                    <span>Solar vs. Non-EV Home</span>
+                    <span class="solar-breakdown-val">
+                      ${this._formatEnergyAmount(solar.solarKwh).text} − ${this._formatEnergyAmount(solar.nonEvHomeKwh).text}
+                      = ${this._formatEnergyAmount(solar.excessSolarKwh).text} excess
+                    </span>
+                  </div>
+                  <div class="solar-breakdown-row">
+                    <span>Gross EV Import (${sym}${c.rate?.toFixed(3)}/kWh)</span>
+                    <span class="solar-breakdown-val">${this._formatCurrency(c.grossCost)}</span>
+                  </div>
+                  ${hasSolarCredit
+                    ? html`
+                        <div class="solar-breakdown-row">
+                          <span>Export Credit (${this._formatEnergyAmount(solar.offsetKwh).text} @ ${sym}${solar.exportRate?.toFixed(3)}/kWh)</span>
+                          <span class="solar-breakdown-val tone-good">−${this._formatCurrency(solar.solarCredit)}</span>
+                        </div>
+                        <div class="solar-breakdown-row total">
+                          <span>Net EV Cost (${sym}${(c.effectiveRate ?? c.rate)?.toFixed(3)}/kWh eff.)</span>
+                          <span class="solar-breakdown-val">${this._formatCurrency(c.totalCost)}</span>
+                        </div>
+                      `
+                    : ""}
+                </div>
+                ${solar.spreadPerKwh !== null && solar.spreadPerKwh > 0.0005
+                  ? html`
+                      <div class="stats-footnote">
+                        Exported solar credits at ${sym}${solar.exportRate?.toFixed(3)}/kWh vs ${sym}${c.rate?.toFixed(3)}/kWh import (${(solar.spreadPerKwh * 100).toFixed(1)}¢/kWh net-metering spread).
+                      </div>
+                    `
+                  : ""}
+              </div>
+            `
+          : ""}
 
         ${c.gasEnabled && c.gasCost !== null && c.totalCost !== null
           ? html`
@@ -6601,7 +6880,7 @@ class PassableVehicleCard extends LitElement {
                     : ""}
                 </div>
                 <div class="stats-comp-row">
-                  <span class="stats-comp-label">EV Home</span>
+                  <span class="stats-comp-label">${hasSolarCredit ? "EV Net" : "EV Home"}</span>
                   <div class="stats-comp-track">
                     <div class="stats-comp-fill good" style="width:${evCostPct.toFixed(1)}%;"></div>
                   </div>
@@ -6670,7 +6949,11 @@ class PassableVehicleCard extends LitElement {
             <span class="stats-kpi-label">Cost per ${stats.isKm ? "km" : "Mile"}</span>
             <span class="stats-kpi-val">${formatCostPerDist(c.costPerDist)}</span>
             <span class="stats-kpi-sub">
-              ${c.gasCostPerDist !== null
+              ${c.solar?.active && c.solar.solarCredit > 0.5 && c.grossCostPerDist !== null
+                ? `Gross ${formatCostPerDist(c.grossCostPerDist)}${
+                    c.gasCostPerDist !== null ? ` • Gas ${formatCostPerDist(c.gasCostPerDist)}` : ""
+                  }`
+                : c.gasCostPerDist !== null
                 ? `vs ${formatCostPerDist(c.gasCostPerDist)} gas`
                 : "Home charging energy cost"}
             </span>
@@ -9928,6 +10211,35 @@ class PassableVehicleCard extends LitElement {
         color: var(--m3-on-surface);
         white-space: nowrap;
       }
+      .solar-breakdown-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .solar-breakdown-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 11.5px;
+        color: var(--m3-on-surface-variant);
+      }
+      .solar-breakdown-row.total {
+        padding-top: 5px;
+        border-top: 1px dashed color-mix(in srgb, var(--m3-outline-variant) 65%, transparent);
+        color: var(--m3-on-surface);
+        font-weight: 700;
+      }
+      .solar-breakdown-val {
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: var(--m3-on-surface);
+        text-align: right;
+        white-space: nowrap;
+      }
+      .solar-breakdown-val.tone-good {
+        color: var(--m3-good);
+      }
       .soc-band-track {
         position: relative;
         height: 14px;
@@ -10967,6 +11279,55 @@ class PassableVehicleCardEditor extends LitElement {
               />
               <span class="help-text">Used only when no live Electricity Rate Sensor is available.</span>
             </div>
+
+            <h4 class="section-header">Solar Export Credit Offset</h4>
+            <div class="toggle-row">
+              <div class="label-group">
+                <span class="label">Apply Excess Solar Export Credit</span>
+                <span class="help-text">Credits excess solar above non-EV home load over the selected period at your export rate</span>
+              </div>
+              <ha-switch
+                .checked=${c.enable_solar_offset !== false}
+                .configValue=${"enable_solar_offset"}
+                @change=${this._valueChanged}
+              ></ha-switch>
+            </div>
+            ${c.enable_solar_offset !== false
+              ? html`
+                  ${this._renderEntityPicker(
+                    "solar_energy_entity",
+                    "Total Solar Energy Sensor (kWh)",
+                    ["sensor"],
+                    "Cumulative solar production sensor (e.g. sensor.solar_panels_kwh). Auto-discovered if left blank."
+                  )}
+                  ${this._renderEntityPicker(
+                    "home_energy_entity",
+                    "Total Home Energy Sensor (kWh)",
+                    ["sensor"],
+                    "Cumulative whole-home consumption sensor including EV (e.g. sensor.total_home_energy). Auto-discovered if left blank."
+                  )}
+                  ${this._renderEntityPicker(
+                    "export_rate_entity",
+                    "Electricity Export Credit Rate Sensor ($/kWh)",
+                    ["sensor", "input_number", "number"],
+                    "Live net-metering export credit rate (e.g. National Grid Electric Export Rate). Auto-discovered if left blank."
+                  )}
+                  <div class="option-row">
+                    <label class="label">Static Export Rate Fallback ($/kWh)</label>
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0"
+                      class="input-text"
+                      .value=${c.export_rate !== undefined ? c.export_rate : ""}
+                      .configValue=${"export_rate"}
+                      @input=${this._valueChanged}
+                      placeholder="0.34"
+                    />
+                    <span class="help-text">Used only when no Export Rate Sensor is available (defaults to import rate if blank).</span>
+                  </div>
+                `
+              : ""}
 
             <h4 class="section-header">Equivalent Gas Comparison</h4>
             <div class="toggle-row">
