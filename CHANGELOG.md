@@ -5,6 +5,15 @@ All notable changes to **Passable Vehicle Card** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.2] - 2026-12-14
+
+### Changed
+- **Bidirectional Stats ↔ Command Center Popup Switching (Matching HVAC & Lighting)**: Added a `mdi:tune-variant` switcher button to the **Vehicle Stats** header and updated both popups to swap cleanly (mutually exclusive, restoring your last active Command Center tab and vehicle selection when switching back, instead of stacking modals).
+- **Tab Button & Segmented Control Parity Across Passable Suite**:
+  - Updated the `Week | Month | Year` timeframe control (`.stats-segmented` / `.stats-seg-btn`) to match `passable-hvac-card`'s exact M3E connected button group (`32px` height, `6px` inner corners / full-pill outer & active corners, `--m3-surface-highest` inactive, `--m3-primary` / `--m3-on-primary` active fill, and `<ha-ripple>`).
+  - Fixed mobile `≤ 460px` 3-column grid layout for `.popup-tabs.three-col` / `.popup-tabs.stats-tabs`, added `flex-shrink: 0` to `.popup-tabs`, matched `.popup-tab` padding (`8px 6px`), and tightened Stats tab labels (`Driving`, `Charge & Cost`, `Efficiency`) so all tabs stay single-line and uniform height.
+  - Upgraded popup header action buttons (`mdi:chart-line`, `mdi:refresh`, `mdi:tune-variant`) to `36×36px` `.icon-circle-btn` with `<ha-ripple>` and widened `.popup-content.stats-modal` to `640px` to match HVAC and Smart Lighting.
+
 ## [2.7.1] - 2026-12-14
 
 ### Fixed

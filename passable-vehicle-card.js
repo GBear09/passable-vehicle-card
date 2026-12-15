@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.7.1
+ * Version: 2.7.2
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -11,7 +11,7 @@
  * interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.7.1";
+const CARD_VERSION = "2.7.2";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -54,8 +54,8 @@ const VEHICLE_TABS_ICE = [
 
 const VEHICLE_STATS_TABS = [
   { id: "driving", label: "Driving", icon: "mdi:road-variant" },
-  { id: "charging", label: "Charging & Cost", icon: "mdi:lightning-bolt" },
-  { id: "efficiency", label: "Efficiency & Battery", icon: "mdi:battery-heart-variant" },
+  { id: "charging", label: "Charge & Cost", icon: "mdi:lightning-bolt" },
+  { id: "efficiency", label: "Efficiency", icon: "mdi:battery-heart-variant" },
 ];
 
 const PER_VEHICLE_ENTITY_KEYS = [
@@ -198,6 +198,7 @@ class PassableVehicleCard extends LitElement {
     this._statsCache = {};
     this._statsInFlight = new Set();
     this._statsSelectedBar = {};
+    this._lastControlsTab = null;
     this._closeStatsTimer = null;
     this._stagingByVehicle = {};
     this._stagingRevision = 0;
@@ -2398,8 +2399,16 @@ class PassableVehicleCard extends LitElement {
       this._executeActionConfig(this.config.stats_tap_action);
       return;
     }
+    clearTimeout(this._closeModalTimer);
     clearTimeout(this._closeStatsTimer);
     clearTimeout(this._swipeResetTimer);
+    if (this._modalOpen) {
+      this._lastControlsTab = this._currentView || "overview";
+      this._modalOpen = false;
+      this._resetMapState();
+    } else {
+      this._lastControlsTab = null;
+    }
     const vehicles = this._getVehicles();
     const targetVeh = vehicles[vehIdx] || vehicles[0];
     this._statsVehicleScope =
@@ -2414,6 +2423,21 @@ class PassableVehicleCard extends LitElement {
     this._ensureStatsLoaded(this._statsPeriod, this._statsVehicleScope, false);
   }
 
+  _switchToControlsFromStats(ev = null) {
+    if (ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+    }
+    const vehicles = this._getVehicles();
+    let targetIdx = this._activeVehicleIndex || 0;
+    if (this._statsVehicleScope && this._statsVehicleScope !== "all") {
+      const matched = vehicles.findIndex((v) => v.key === this._statsVehicleScope);
+      if (matched >= 0) targetIdx = matched;
+    }
+    const targetTab = this._lastControlsTab || this._currentView || "overview";
+    this._openModal(targetIdx, targetTab);
+  }
+
   _closeStatsModal() {
     this._fireHaptic("light");
     clearTimeout(this._swipeResetTimer);
@@ -2425,6 +2449,7 @@ class PassableVehicleCard extends LitElement {
     clearTimeout(this._closeStatsTimer);
     this._closeStatsTimer = setTimeout(() => {
       this._statsModalOpen = false;
+      this._lastControlsTab = null;
       this._statsSelectedBar = {};
       if (!this._modalOpen || this.config?.display_mode === "full") {
         this._detachOverlayScrollGuard();
@@ -2913,14 +2938,25 @@ class PassableVehicleCard extends LitElement {
     if (ev) ev.stopPropagation();
     this._fireHaptic("light");
     clearTimeout(this._closeModalTimer);
+    clearTimeout(this._closeStatsTimer);
     clearTimeout(this._swipeResetTimer);
+    const wasStatsOpen = this._statsModalOpen;
+    if (this._statsModalOpen) {
+      this._statsModalOpen = false;
+      this._statsSelectedBar = {};
+    }
     this._activeVehicleIndex = vehIdx;
-    this._currentView = tab || "overview";
+    this._currentView = tab || this._lastControlsTab || "overview";
+    this._lastControlsTab = null;
     this._animDirection = "none";
     const veh = this._getVehicles()[vehIdx];
     const rawImg = veh?.summary_image || veh?.image || "";
     if (rawImg) this._ensureSquaredMarkerImage(rawImg);
     if (this.config?.display_mode === "full") {
+      if (wasStatsOpen) {
+        this._detachOverlayScrollGuard();
+        this._unlockBackgroundScroll();
+      }
       this.requestUpdate();
       return;
     }
@@ -2939,6 +2975,7 @@ class PassableVehicleCard extends LitElement {
     clearTimeout(this._closeModalTimer);
     this._closeModalTimer = setTimeout(() => {
       this._modalOpen = false;
+      this._lastControlsTab = null;
       this._detachOverlayScrollGuard();
       this._unlockBackgroundScroll();
       this._resetMapState();
@@ -5881,11 +5918,11 @@ class PassableVehicleCard extends LitElement {
                         ? html`
                             <button
                               type="button"
-                              class="strip-circle-btn"
+                              class="icon-circle-btn"
                               @click=${(e) =>
                                 this._handleStatsButtonClick(snap.idx, "driving", e)}
-                              title="Open ${vehCfg.title} Stats"
-                              aria-label="Open ${vehCfg.title} Stats"
+                              title="Switch to ${vehCfg.title} Stats"
+                              aria-label="Switch to ${vehCfg.title} Stats"
                             >
                               <ha-ripple></ha-ripple>
                               <ha-icon
@@ -6772,7 +6809,7 @@ class PassableVehicleCard extends LitElement {
 
             <div class="popup-header-left">
               <div class="stats-header-icon">
-                <ha-icon icon="mdi:chart-line" style="--mdc-icon-size:19px;"></ha-icon>
+                <ha-icon icon="mdi:chart-line" style="--mdc-icon-size:20px;"></ha-icon>
               </div>
               <div class="popup-title-stack">
                 <h3>${titlePrefix} Stats</h3>
@@ -6793,6 +6830,7 @@ class PassableVehicleCard extends LitElement {
                       class="stats-seg-btn ${this._statsPeriod === opt.id ? "active" : ""}"
                       @click=${() => this._setStatsPeriod(opt.id)}
                     >
+                      <ha-ripple></ha-ripple>
                       ${opt.label}
                     </button>
                   `
@@ -6800,17 +6838,28 @@ class PassableVehicleCard extends LitElement {
               </div>
               <button
                 type="button"
-                class="strip-circle-btn"
+                class="icon-circle-btn"
                 ?disabled=${this._statsLoading}
                 @click=${() => this._ensureStatsLoaded(this._statsPeriod, scope, true)}
-                title="Refresh Statistics"
-                aria-label="Refresh Statistics"
+                title="Refresh stats"
+                aria-label="Refresh stats"
               >
+                <ha-ripple></ha-ripple>
                 <ha-icon
                   icon="${this._statsLoading ? "mdi:loading" : "mdi:refresh"}"
                   class="${this._statsLoading ? "spin-fast" : ""}"
-                  style="--mdc-icon-size:15px;"
+                  style="--mdc-icon-size:16px;"
                 ></ha-icon>
+              </button>
+              <button
+                type="button"
+                class="icon-circle-btn"
+                @click=${(e) => this._switchToControlsFromStats(e)}
+                title="Switch to Vehicle Command Center"
+                aria-label="Switch to Vehicle Command Center"
+              >
+                <ha-ripple></ha-ripple>
+                <ha-icon icon="mdi:tune-variant" style="--mdc-icon-size:16px;"></ha-icon>
               </button>
             </div>
           </div>
@@ -6847,7 +6896,7 @@ class PassableVehicleCard extends LitElement {
               `
             : ""}
 
-          <div class="popup-tabs stats-tabs">
+          <div class="popup-tabs three-col stats-tabs">
             ${VEHICLE_STATS_TABS.map(
               (t) => html`
                 <button
@@ -7455,6 +7504,8 @@ class PassableVehicleCard extends LitElement {
         }
       }
       .strip-circle-btn {
+        position: relative;
+        overflow: hidden;
         width: 34px;
         height: 34px;
         border-radius: var(--m3-radius-full);
@@ -8315,7 +8366,12 @@ class PassableVehicleCard extends LitElement {
         padding: 0;
         gap: 2px;
         width: 100%;
+        flex-shrink: 0;
         box-sizing: border-box;
+      }
+      .popup-tabs.three-col,
+      .popup-tabs.stats-tabs {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
       }
       .popup-tabs.inline-tabs {
         margin-bottom: 2px;
@@ -8329,7 +8385,7 @@ class PassableVehicleCard extends LitElement {
         align-items: center;
         justify-content: center;
         gap: 3px;
-        padding: 8px 4px;
+        padding: 8px 6px;
         min-height: 40px;
         border-radius: 8px;
         background: var(--m3-surface-highest);
@@ -8380,6 +8436,10 @@ class PassableVehicleCard extends LitElement {
       @media (max-width: 460px) {
         .popup-tabs {
           grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+        .popup-tabs.three-col,
+        .popup-tabs.stats-tabs {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
         }
         .popup-tab {
           padding: 7px 3px;
@@ -9576,7 +9636,37 @@ class PassableVehicleCard extends LitElement {
         z-index: 10002;
       }
       .popup-content.stats-modal {
-        max-width: 560px;
+        max-width: 640px;
+      }
+      .icon-circle-btn {
+        position: relative;
+        overflow: hidden;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border-radius: var(--m3-radius-full);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--m3-surface-high);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 60%, transparent);
+        color: var(--m3-on-surface);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), border-color var(--m3-effects-fast);
+      }
+      .icon-circle-btn:hover {
+        background: var(--m3-state-hover);
+        border-color: var(--m3-primary);
+      }
+      .icon-circle-btn:active {
+        background: var(--m3-state-press);
+        border-radius: var(--m3-radius-md);
+        transform: scale(0.92);
+      }
+      .icon-circle-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
       }
       .stats-popup-header {
         flex-wrap: wrap;
@@ -9592,41 +9682,55 @@ class PassableVehicleCard extends LitElement {
         flex-shrink: 0;
         background: var(--m3-primary-container);
         color: var(--m3-on-primary-container);
+        border: 1px solid color-mix(in srgb, var(--m3-primary) 28%, transparent);
       }
       .stats-segmented {
         display: inline-flex;
         align-items: center;
+        padding: 0;
+        background: transparent;
+        border: none;
         gap: 2px;
-        padding: 3px;
-        border-radius: var(--m3-radius-full);
-        background: var(--m3-surface-low);
-        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+        flex-shrink: 0;
       }
       .stats-seg-btn {
-        border: none;
-        background: transparent;
+        position: relative;
+        overflow: hidden;
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 45%, transparent);
+        background: var(--m3-surface-highest);
         color: var(--m3-on-surface-variant);
         font-family: inherit;
         font-size: 11.5px;
         font-weight: 700;
-        padding: 5px 10px;
-        border-radius: var(--m3-radius-full);
+        padding: 4px 10px;
+        min-height: 32px;
+        border-radius: 6px;
         cursor: pointer;
-        transition: background var(--m3-effects-fast), color var(--m3-effects-fast), transform var(--m3-spatial-fast);
+        white-space: nowrap;
+        transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), color var(--m3-effects-fast), border-color var(--m3-effects-fast);
+      }
+      .stats-seg-btn:first-child {
+        border-start-start-radius: var(--m3-radius-full);
+        border-end-start-radius: var(--m3-radius-full);
+      }
+      .stats-seg-btn:last-child {
+        border-start-end-radius: var(--m3-radius-full);
+        border-end-end-radius: var(--m3-radius-full);
       }
       .stats-seg-btn:hover {
         color: var(--m3-on-surface);
         background: var(--m3-state-hover);
       }
       .stats-seg-btn:active {
+        border-radius: var(--m3-radius-sm);
         transform: scale(0.94);
       }
       .stats-seg-btn.active {
-        background: var(--m3-primary-container);
-        color: var(--m3-on-primary-container);
-      }
-      .popup-tabs.stats-tabs {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        border-radius: var(--m3-radius-full);
+        background: var(--m3-primary);
+        border-color: var(--m3-primary);
+        color: var(--m3-on-primary);
+        box-shadow: var(--md-sys-elevation-level1, 0 1px 4px rgba(0, 0, 0, 0.2));
       }
       .stats-tab-body {
         display: flex;
