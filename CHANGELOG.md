@@ -5,6 +5,14 @@ All notable changes to **Passable Vehicle Card** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.0] - 2026-12-17
+
+### Added
+- **Monthly Battery Calibration Status & Controls**: Optional EV battery calibration integration with automatic entity discovery (`calibration_last_entity`, `calibration_active_entity`, `calibration_snooze_entity`, `calibration_automation_entity`, `calibration_limit_script`) and Visual UI Editor overrides under **Charging & Limits Overrides**:
+  - **Summary Card Chip**: Displays a clickable `Calibrating 100%` chip only while a calibration charge is actively running (zero clutter the rest of the month).
+  - **Charge Tab Section**: Adds a **Battery Calibration** card showing status (`Calibrating 100%`, `Due Next Plug-In`, `Ready if ≤20%`, `Snoozed Tonight`, `Paused`, or `On Track`), days since last 100% charge, an **Auto-Calibrate Monthly** automation toggle, and a one-tap **Skip & Revert to 80%** (or **Resume Tonight**) pill button.
+  - **Health Tab Row**: Adds a **Last 100% Calibration** row under **Diagnostics & Maintenance** with tap-to-inspect/adjust `more-info`.
+
 ## [2.8.0] - 2026-12-15
 
 ### Added

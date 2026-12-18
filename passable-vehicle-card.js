@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.8.0
+ * Version: 2.9.0
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -11,7 +11,7 @@
  * interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.8.0";
+const CARD_VERSION = "2.9.0";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -104,6 +104,11 @@ const PER_VEHICLE_ENTITY_KEYS = [
   "washer_fluid_entity",
   "key_battery_entity",
   "force_refresh_entity",
+  "calibration_last_entity",
+  "calibration_active_entity",
+  "calibration_snooze_entity",
+  "calibration_automation_entity",
+  "calibration_limit_script",
   "device_id",
   "start_climate_service",
   "start_climate_script",
@@ -487,6 +492,9 @@ class PassableVehicleCard extends LitElement {
           gas_price: c.gas_price,
           comparison_mpg: c.comparison_mpg,
           show_gas_savings: c.show_gas_savings,
+          calibration_early_days: c.calibration_early_days,
+          calibration_due_days: c.calibration_due_days,
+          calibration_daily_limit: c.calibration_daily_limit,
         };
         const merged = { ...globalDefaults, ...item };
         return {
@@ -955,12 +963,70 @@ class PassableVehicleCard extends LitElement {
         domains: ["button"],
         patterns: ["force_refresh", "force_update", "refresh"],
       },
+      calibration_last: {
+        domains: ["input_datetime", "sensor"],
+        patterns: [
+          "last_100_charge",
+          "last_100_percent_charge",
+          "last_full_charge",
+          "last_calibration_charge",
+          "battery_calibration_last",
+        ],
+      },
+      calibration_active: {
+        domains: ["input_boolean", "binary_sensor"],
+        patterns: [
+          "calibration_charge_active",
+          "calibration_active",
+          "battery_calibration_active",
+        ],
+      },
+      calibration_snooze: {
+        domains: ["input_boolean"],
+        patterns: [
+          "calibration_snoozed_tonight",
+          "calibration_snoozed",
+          "calibration_skip_tonight",
+        ],
+      },
+      calibration_automation: {
+        domains: ["automation"],
+        patterns: [
+          "monthly_100_battery_calibration",
+          "battery_calibration",
+          "calibration_charge",
+          "monthly_calibration",
+        ],
+      },
+      calibration_limit_script: {
+        domains: ["script"],
+        patterns: ["set_ac_charge_limit"],
+      },
     };
 
     const discovered = {};
 
     for (const [key, def] of Object.entries(entityPatterns)) {
       const configKey = key === "battery" ? "entity" : `${key}_entity`;
+
+      if (key.startsWith("calibration_") && cfg.fuel_type === "ice") {
+        discovered[key] = null;
+        continue;
+      }
+
+      if (key === "calibration_limit_script") {
+        if (
+          cfg.calibration_limit_script === "none" ||
+          cfg.calibration_limit_script === "disabled"
+        ) {
+          discovered[key] = null;
+          continue;
+        }
+        if (cfg.calibration_limit_script) {
+          discovered[key] = cfg.calibration_limit_script;
+          continue;
+        }
+      }
 
       if (key === "ac_current") {
         if (
@@ -1379,6 +1445,117 @@ class PassableVehicleCard extends LitElement {
         : "Low Battery";
     }
 
+    let calibration = null;
+    if (vehCfg.fuel_type !== "ice") {
+      const lastObj = getSt(entities.calibration_last);
+      const activeObj = getSt(entities.calibration_active);
+      const snoozeObj = getSt(entities.calibration_snooze);
+      const autoObj = getSt(entities.calibration_automation);
+      if (lastObj || activeObj || snoozeObj || autoObj) {
+        let lastMs = null;
+        if (lastObj) {
+          const tsAttr = Number(lastObj.attributes?.timestamp);
+          if (Number.isFinite(tsAttr) && tsAttr > 0) {
+            lastMs = tsAttr * 1000;
+          } else if (
+            lastObj.state &&
+            !["unavailable", "unknown", "none"].includes(
+              String(lastObj.state).toLowerCase()
+            )
+          ) {
+            const parsed = Date.parse(lastObj.state);
+            if (!Number.isNaN(parsed)) lastMs = parsed;
+          }
+        }
+        const daysSince =
+          lastMs !== null
+            ? Math.max(0, Math.floor((Date.now() - lastMs) / 86400000))
+            : null;
+        const daysAgoLabel =
+          daysSince === null
+            ? "Never"
+            : daysSince === 0
+            ? "Today"
+            : daysSince === 1
+            ? "Yesterday"
+            : `${daysSince}d ago`;
+        const lastDateLabel =
+          lastMs !== null
+            ? new Date(lastMs).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })
+            : "";
+
+        const isActive = Boolean(activeObj && activeObj.state === "on");
+        const isSnoozed = Boolean(snoozeObj && snoozeObj.state === "on");
+        const automationEnabled = autoObj ? autoObj.state === "on" : null;
+        const earlyDays = Number(vehCfg.calibration_early_days) || 21;
+        const dueDays = Number(vehCfg.calibration_due_days) || 30;
+        const dailyLimit = Number(vehCfg.calibration_daily_limit) || 80;
+
+        let calState = "ok";
+        let pillLabel = "ON TRACK";
+        let tone = "success";
+        let summary =
+          daysSince !== null
+            ? `Last 100% ${daysAgoLabel}${lastDateLabel ? ` (${lastDateLabel})` : ""} · Next window in ${Math.max(1, earlyDays - daysSince)}d`
+            : "Waiting for first 100% charge";
+
+        if (isActive) {
+          calState = "active";
+          pillLabel = "CALIBRATING 100%";
+          tone = "info";
+          summary = `Charging & balancing to 100% · reverts to ${dailyLimit}% when done`;
+        } else if (automationEnabled === false) {
+          calState = "paused";
+          pillLabel = "PAUSED";
+          tone = "neutral";
+          summary =
+            daysSince !== null
+              ? `Auto-calibration paused · Last 100% ${daysAgoLabel}${lastDateLabel ? ` (${lastDateLabel})` : ""}`
+              : "Auto-calibration paused";
+        } else if (isSnoozed) {
+          calState = "snoozed";
+          pillLabel = "SNOOZED TONIGHT";
+          tone = "warning";
+          summary =
+            daysSince !== null
+              ? `Skipped for tonight · Last 100% ${daysAgoLabel}${lastDateLabel ? ` (${lastDateLabel})` : ""}`
+              : "Skipped for tonight";
+        } else if (daysSince === null || daysSince >= dueDays) {
+          calState = "due";
+          pillLabel = "DUE NEXT PLUG-IN";
+          tone = "warning";
+          summary =
+            daysSince !== null
+              ? `Last 100% ${daysAgoLabel}${lastDateLabel ? ` (${lastDateLabel})` : ""} · Runs on next home plug-in`
+              : "Due on next home plug-in";
+        } else if (daysSince >= earlyDays) {
+          calState = "ready";
+          pillLabel = "READY IF ≤20%";
+          tone = "info";
+          summary = `Last 100% ${daysAgoLabel}${lastDateLabel ? ` (${lastDateLabel})` : ""} · Guaranteed in ${dueDays - daysSince}d`;
+        }
+
+        calibration = {
+          state: calState,
+          pillLabel,
+          tone,
+          summary,
+          isActive,
+          isSnoozed,
+          automationEnabled,
+          daysSince,
+          daysAgoLabel,
+          lastDateLabel,
+          earlyDays,
+          dueDays,
+          dailyLimit,
+        };
+      }
+    }
+
     return {
       idx,
       vehCfg,
@@ -1423,6 +1600,7 @@ class PassableVehicleCard extends LitElement {
       hasAlert,
       stateTone,
       statusLabel,
+      calibration,
     };
   }
 
@@ -4138,6 +4316,113 @@ class PassableVehicleCard extends LitElement {
     }
   }
 
+  async _handleCalibrationSkip(vehCfg, entities, dailyLimit = 80) {
+    const key = `${vehCfg.key}:cal_skip`;
+    if (this._isCommandPending(key)) return;
+    this._fireHaptic("medium");
+    this._setPendingCommand(key, true);
+    this._showToast(`Skipping calibration & reverting to ${dailyLimit}%...`, "info", 30000);
+    try {
+      if (entities.calibration_snooze) {
+        await this.hass.callService("input_boolean", "turn_on", {
+          entity_id: entities.calibration_snooze,
+        });
+      }
+      if (entities.calibration_active) {
+        await this.hass.callService("input_boolean", "turn_off", {
+          entity_id: entities.calibration_active,
+        });
+      }
+      if (entities.calibration_limit_script) {
+        const [, scriptName] = entities.calibration_limit_script.split(".");
+        await this.hass.callService("script", scriptName, {
+          ac_limit: dailyLimit,
+        });
+      } else if (this.hass.services?.kia_uvo?.set_charge_limits) {
+        const deviceId = this._getDeviceId(vehCfg);
+        const dcLimit =
+          parseInt(this.hass.states[entities.dc_limit]?.state, 10) || dailyLimit;
+        await this.hass.callService("kia_uvo", "set_charge_limits", {
+          ...(deviceId ? { device_id: deviceId } : {}),
+          ac_limit: dailyLimit,
+          dc_limit: dcLimit,
+        });
+      } else if (entities.ac_limit) {
+        const domain = entities.ac_limit.startsWith("number.")
+          ? "number"
+          : "input_number";
+        await this.hass.callService(domain, "set_value", {
+          entity_id: entities.ac_limit,
+          value: dailyLimit,
+        });
+      }
+      if (this.hass.services?.script?.intelligent_notification) {
+        try {
+          await this.hass.callService("script", "intelligent_notification", {
+            clear_notification: true,
+            tag: "ev9_calibration_charge",
+          });
+        } catch (_) {}
+      }
+      this._showToast(`Calibration skipped · AC limit set to ${dailyLimit}%`, "success");
+    } catch (err) {
+      this._showToast(`Error skipping calibration: ${err?.message || err}`, "error", 4500);
+    } finally {
+      this._setPendingCommand(key, false);
+    }
+  }
+
+  async _handleCalibrationUnsnooze(vehCfg, entities) {
+    if (!entities.calibration_snooze) return;
+    const key = `${vehCfg.key}:cal_unsnooze`;
+    if (this._isCommandPending(key)) return;
+    this._fireHaptic("light");
+    this._setPendingCommand(key, true);
+    this._showToast("Resuming calibration for tonight...", "info", 15000);
+    try {
+      await this.hass.callService("input_boolean", "turn_off", {
+        entity_id: entities.calibration_snooze,
+      });
+      this._showToast("Calibration resumed for tonight", "success");
+    } catch (err) {
+      this._showToast(`Error resuming calibration: ${err?.message || err}`, "error", 4500);
+    } finally {
+      this._setPendingCommand(key, false);
+    }
+  }
+
+  async _handleToggleCalibrationAutomation(vehCfg, entities, ev) {
+    if (!entities.calibration_automation) return;
+    const key = `${vehCfg.key}:cal_auto`;
+    if (this._isCommandPending(key)) return;
+    this._fireHaptic("light");
+    const targetOn =
+      typeof ev?.target?.checked === "boolean"
+        ? ev.target.checked
+        : this.hass.states[entities.calibration_automation]?.state !== "on";
+    this._setPendingCommand(key, true);
+    this._showToast(
+      targetOn ? "Enabling monthly calibration..." : "Pausing monthly calibration...",
+      "info",
+      15000
+    );
+    try {
+      await this.hass.callService(
+        "automation",
+        targetOn ? "turn_on" : "turn_off",
+        { entity_id: entities.calibration_automation }
+      );
+      this._showToast(
+        targetOn ? "Monthly calibration enabled" : "Monthly calibration paused",
+        "success"
+      );
+    } catch (err) {
+      this._showToast(`Error updating calibration: ${err?.message || err}`, "error", 4500);
+    } finally {
+      this._setPendingCommand(key, false);
+    }
+  }
+
   async _handleChargeAction(vehCfg, entities, action) {
     const startKey = `${vehCfg.key}:charge_start`;
     const stopKey = `${vehCfg.key}:charge_stop`;
@@ -4391,6 +4676,20 @@ class PassableVehicleCard extends LitElement {
     if (snap.isCharging && snap.chargePowerKw > 0.05) {
       const kwLabel = `${snap.chargePowerKw.toFixed(1)} kW`;
       chips.push({ severity: 1, cls: "success", icon: "mdi:lightning-bolt", label: kwLabel, shortLabel: kwLabel });
+    }
+    if (snap.calibration?.isActive) {
+      chips.push({
+        severity: 2,
+        cls: "info clickable",
+        icon: "mdi:battery-sync",
+        label: "Calibrating 100%",
+        shortLabel: "Cal 100%",
+        title: "Monthly 100% battery calibration active — tap to view Charge tab",
+        onClick: (e) => {
+          if (e) e.stopPropagation();
+          this._openModal(snap.idx, "charging", e);
+        },
+      });
     }
     if (snap.isClimateOn) {
       const climLabel = `${snap.climateTemp}°F`;
@@ -5628,6 +5927,74 @@ class PassableVehicleCard extends LitElement {
             `
           : ""}
 
+        ${snap.calibration && !isIce
+          ? (() => {
+              const cal = snap.calibration;
+              const isSkipping = this._isCommandPending(`${vehCfg.key}:cal_skip`);
+              const isUnsnoozing = this._isCommandPending(`${vehCfg.key}:cal_unsnooze`);
+              const isAutoBusy = this._isCommandPending(`${vehCfg.key}:cal_auto`);
+              return html`
+                <div class="passable-section-card calibration-card">
+                  <div class="passable-section-header">
+                    <span class="passable-section-title">Battery Calibration</span>
+                    <span class="zone-inline-chip ${cal.tone}">${cal.pillLabel}</span>
+                  </div>
+                  <div
+                    class="calibration-summary-row ${entities.calibration_last ? "clickable" : ""}"
+                    @click=${entities.calibration_last ? (e) => this._moreInfo(entities.calibration_last, e) : null}
+                  >
+                    <ha-icon icon="mdi:battery-sync" style="--mdc-icon-size:17px; color:var(--m3-primary); flex-shrink:0;"></ha-icon>
+                    <span class="calibration-summary-text">${cal.summary}</span>
+                  </div>
+                  ${entities.calibration_automation
+                    ? html`
+                        <div class="calibration-toggle-row">
+                          <div class="calibration-toggle-text">
+                            <span class="calibration-toggle-label">Auto-Calibrate Monthly</span>
+                            <span class="calibration-toggle-sub">2-tier: 21d if ≤20% · 30d guaranteed</span>
+                          </div>
+                          <ha-switch
+                            .checked=${cal.automationEnabled === true}
+                            ?disabled=${isAutoBusy}
+                            @change=${(e) => this._handleToggleCalibrationAutomation(vehCfg, entities, e)}
+                          ></ha-switch>
+                        </div>
+                      `
+                    : ""}
+                  ${cal.isActive
+                    ? html`
+                        <button
+                          type="button"
+                          class="action-btn stop calibration-pill-btn ${isSkipping ? "is-pending" : ""}"
+                          ?disabled=${isSkipping}
+                          @click=${() => this._handleCalibrationSkip(vehCfg, entities, cal.dailyLimit)}
+                        >
+                          <ha-ripple></ha-ripple>
+                          ${isSkipping
+                            ? html`<ha-icon icon="mdi:loading" class="spin-fast"></ha-icon> Reverting to ${cal.dailyLimit}%...`
+                            : html`<ha-icon icon="mdi:battery-80"></ha-icon> Skip & Revert to ${cal.dailyLimit}%`}
+                        </button>
+                      `
+                    : cal.isSnoozed && entities.calibration_snooze
+                    ? html`
+                        <button
+                          type="button"
+                          class="refresh-full-btn calibration-resume-btn ${isUnsnoozing ? "is-pending" : ""}"
+                          ?disabled=${isUnsnoozing}
+                          @click=${() => this._handleCalibrationUnsnooze(vehCfg, entities)}
+                        >
+                          <ha-ripple></ha-ripple>
+                          ${isUnsnoozing
+                            ? html`<ha-icon icon="mdi:loading" class="spin-fast"></ha-icon> Resuming...`
+                            : html`<ha-icon icon="mdi:restore"></ha-icon> Resume Tonight (Un-snooze)`}
+                        </button>
+                      `
+                    : ""}
+                </div>
+              `;
+            })()
+          : ""}
+
         ${entities.evse_current
           ? html`
               <div class="passable-section-card">
@@ -5953,6 +6320,23 @@ class PassableVehicleCard extends LitElement {
         value: `${Math.round(snap.nextServiceVal).toLocaleString()} ${snap.odoUnit}`,
         tone: "neutral",
         entity: entities.next_service,
+      });
+    }
+    if (entities.calibration_last && snap.calibration) {
+      const cal = snap.calibration;
+      diagRows.push({
+        label: "Last 100% Calibration",
+        value: cal.isActive
+          ? "Calibrating (100%)"
+          : cal.daysSince !== null
+          ? `${cal.daysAgoLabel}${cal.lastDateLabel ? ` (${cal.lastDateLabel})` : ""}`
+          : "Not recorded",
+        tone: cal.isActive
+          ? "info"
+          : cal.daysSince === null || cal.daysSince >= cal.dueDays
+          ? "warn"
+          : "good",
+        entity: entities.calibration_last,
       });
     }
     if (entities.location && snap.locationLabel) {
@@ -9905,6 +10289,59 @@ class PassableVehicleCard extends LitElement {
       .action-btn.save:hover {
         border-color: var(--m3-primary);
       }
+      .calibration-card {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .calibration-summary-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        color: var(--m3-on-surface-variant);
+        line-height: 1.35;
+      }
+      .calibration-summary-row.clickable {
+        cursor: pointer;
+        border-radius: var(--m3-radius-sm);
+        padding: 4px 6px;
+        margin: -4px -6px;
+        transition: background var(--m3-effects-fast);
+      }
+      .calibration-summary-row.clickable:hover {
+        background: var(--m3-state-hover);
+      }
+      .calibration-toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-top: 8px;
+        border-top: 1px solid var(--m3-outline-variant);
+      }
+      .calibration-toggle-text {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+      }
+      .calibration-toggle-label {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--m3-on-surface);
+      }
+      .calibration-toggle-sub {
+        font-size: 11.5px;
+        color: var(--m3-on-surface-variant);
+      }
+      .calibration-pill-btn {
+        border-radius: var(--m3-radius-full) !important;
+        width: 100%;
+      }
+      .calibration-resume-btn {
+        width: 100%;
+      }
 
       /* ===================================================================== */
       /* HEADER ACTIONS & DEDICATED VEHICLE STATS MODAL (M3E)                  */
@@ -11476,6 +11913,13 @@ class PassableVehicleCardEditor extends LitElement {
             </div>
 
             ${this._renderEntityPicker("charge_time_entity", "Charge Time Remaining", ["sensor"])}
+
+            <h4 class="section-header">Battery Calibration Overrides (Optional)</h4>
+            ${this._renderEntityPicker("calibration_last_entity", "Last 100% Charge Timestamp", ["input_datetime", "sensor"])}
+            ${this._renderEntityPicker("calibration_active_entity", "Calibration Active Flag", ["input_boolean", "binary_sensor"])}
+            ${this._renderEntityPicker("calibration_snooze_entity", "Calibration Snoozed Tonight", ["input_boolean"])}
+            ${this._renderEntityPicker("calibration_automation_entity", "Calibration Automation", ["automation"])}
+            ${this._renderEntityPicker("calibration_limit_script", "Verified AC Limit Script", ["script"])}
 
             <h4 class="section-header">Integration & Service Overrides</h4>
             <div class="option-row">
