@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.9.0
+ * Version: 2.9.1
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -11,7 +11,7 @@
  * interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.9.0";
+const CARD_VERSION = "2.9.1";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -5108,8 +5108,10 @@ class PassableVehicleCard extends LitElement {
           type="button"
           class="footer-command-link"
           @click=${(e) => this._openModal(0, "overview", e)}
+          title="Open Vehicle Command Center"
+          aria-label="Open Vehicle Command Center"
         >
-          Command Center →
+          Controls ›
         </button>
       </div>
     `;
@@ -8758,15 +8760,24 @@ class PassableVehicleCard extends LitElement {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
+        min-width: 0;
         gap: 6px;
         padding: 2px 2px 0;
       }
       .footer-chips {
         display: flex;
         align-items: center;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         gap: 5px;
+        min-width: 0;
+        flex: 1;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+      .footer-chips::-webkit-scrollbar {
+        display: none;
       }
       .footer-chip {
         display: inline-flex;
@@ -8781,6 +8792,8 @@ class PassableVehicleCard extends LitElement {
         font-family: inherit;
         font-size: 12px;
         font-weight: 700;
+        white-space: nowrap;
+        flex-shrink: 0;
         cursor: pointer;
         transition: border-radius var(--m3-spatial-fast), transform var(--m3-spatial-fast), background var(--m3-effects-fast), border-color var(--m3-effects-fast), color var(--m3-effects-fast);
       }
@@ -8809,6 +8822,11 @@ class PassableVehicleCard extends LitElement {
         color: var(--m3-warn);
       }
       .footer-command-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
+        white-space: nowrap;
         background: none;
         border: none;
         padding: 6px 8px;
