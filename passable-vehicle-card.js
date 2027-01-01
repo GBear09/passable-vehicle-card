@@ -1,6 +1,6 @@
 /**
  * Passable Vehicle Card
- * Version: 2.9.1
+ * Version: 2.10.0
  * GitHub: https://github.com/GBear09/passable-vehicle-card
  *
  * Compact summary dashboard card with a 4-tab Command Center popup (Overview, Climate,
@@ -11,7 +11,7 @@
  * interactive Home/Away map, and drag-and-drop image upload.
  */
 
-const CARD_VERSION = "2.9.1";
+const CARD_VERSION = "2.10.0";
 
 const DEFAULT_CLIMATE_PROFILES = [
   {
@@ -442,6 +442,7 @@ class PassableVehicleCard extends LitElement {
     }
 
     const watched = new Set();
+    watched.add(this.config?.grid_status_entity || "binary_sensor.power_grid_status");
     const vehicles = this._getVehicles();
     for (const veh of vehicles) {
       const discovered = this._discoverEntities(veh);
@@ -454,6 +455,22 @@ class PassableVehicleCard extends LitElement {
       }
     }
     return false;
+  }
+
+  _isGridOutageActive() {
+    const gridId = this.config?.grid_status_entity || "binary_sensor.power_grid_status";
+    const st = this.hass?.states?.[gridId]?.state;
+    if (!st) return false;
+    return [
+      "off",
+      "off_grid",
+      "off_grid_unintentional",
+      "off_grid_intentional",
+      "islanded",
+      "dsm_off_grid",
+      "panel_backup",
+      "backup",
+    ].includes(String(st).toLowerCase());
   }
 
   // =========================================================================
@@ -1186,6 +1203,25 @@ class PassableVehicleCard extends LitElement {
         const match = candidates.find((cid) => Boolean(this.hass.states[cid]));
         if (match) {
           discovered.evse_energy = match;
+        }
+      }
+    }
+
+    // Derive sibling SPAN EVSE breaker switch for outage load-shed awareness
+    if (cfg.fuel_type !== "ice" && !discovered.evse_breaker) {
+      if (cfg.evse_breaker_entity && this.hass.states[cfg.evse_breaker_entity]) {
+        discovered.evse_breaker = cfg.evse_breaker_entity;
+      } else if (discovered.evse_power && discovered.evse_power.startsWith("sensor.")) {
+        const base = discovered.evse_power.slice(7).replace(/_(power|current)$/, "");
+        const candidate = `switch.${base}_breaker`;
+        if (this.hass.states[candidate]) {
+          discovered.evse_breaker = candidate;
+        }
+      } else {
+        const fallback = "switch.span_panel_kia_ev9_breaker";
+        const vehHint = `${cfg.key || ""} ${cfg.title || ""}`.toLowerCase();
+        if (this.hass.states[fallback] && vehHint.includes("ev9")) {
+          discovered.evse_breaker = fallback;
         }
       }
     }
@@ -4676,6 +4712,28 @@ class PassableVehicleCard extends LitElement {
     if (snap.isCharging && snap.chargePowerKw > 0.05) {
       const kwLabel = `${snap.chargePowerKw.toFixed(1)} kW`;
       chips.push({ severity: 1, cls: "success", icon: "mdi:lightning-bolt", label: kwLabel, shortLabel: kwLabel });
+    }
+    if (vehCfg.fuel_type !== "ice" && this._isGridOutageActive()) {
+      const breakerState = entities.evse_breaker ? this.hass?.states?.[entities.evse_breaker]?.state : null;
+      if (breakerState === "off") {
+        chips.push({
+          severity: 3,
+          cls: "warning",
+          icon: "mdi:transmission-tower-off",
+          label: "Outage · Charger Shed",
+          shortLabel: "EVSE Shed",
+          title: "Grid outage active — EV charger circuit shed by SPAN",
+        });
+      } else if (snap.isPlugged && !snap.isCharging) {
+        chips.push({
+          severity: 2,
+          cls: "warning",
+          icon: "mdi:transmission-tower-off",
+          label: "Outage · Charging Paused",
+          shortLabel: "Outage",
+          title: "Grid outage active — EV charging paused to preserve home battery",
+        });
+      }
     }
     if (snap.calibration?.isActive) {
       chips.push({

@@ -5,6 +5,11 @@ All notable changes to **Passable Vehicle Card** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.0] - 2026-12-31
+
+### Added
+- **Grid Outage & EVSE Breaker Shed Alert Chips**: Automatically watches `binary_sensor.power_grid_status` (configurable via `grid_status_entity`) and derives sibling SPAN EVSE breaker switches (`evse_breaker_entity` or derived from `evse_power`), showing `Outage · Charger Shed` (`EVSE Shed`) or `Outage · Charging Paused` (`Outage`) for non-ICE vehicles during power grid outages.
+
 ## [2.9.1] - 2026-12-21
 
 ### Changed
